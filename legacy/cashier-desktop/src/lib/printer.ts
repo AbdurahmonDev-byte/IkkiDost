@@ -20,6 +20,8 @@ export interface PrinterSettings {
   name: string;
   /** Printable width in dots: 576 for 80 mm, 384 for 58 mm printers (203 dpi). */
   widthDots: 576 | 384;
+  /** "driver": through the Windows printer driver (default, like other till apps); "raw": ESC/POS bytes. */
+  mode?: 'driver' | 'raw';
 }
 
 type TauriInternals = { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
@@ -64,7 +66,7 @@ async function resolvePrinter(): Promise<PrinterSettings | null> {
   if (saved?.name) return saved;
   const guess = guessReceiptPrinter(await listPrinters());
   if (!guess) return null;
-  const settings: PrinterSettings = { name: guess.name, widthDots: 576 };
+  const settings: PrinterSettings = { name: guess.name, widthDots: 576, mode: 'driver' };
   savePrinterSettings(settings);
   return settings;
 }
@@ -196,6 +198,6 @@ export async function printSilently(data: ReceiptData, override?: PrinterSetting
   const settings = override ?? (await resolvePrinter());
   if (!settings) throw new Error('Printer topilmadi. «Printer» sozlamasidan tanlang.');
   const { width, height, bits } = renderReceiptBitmap(data, settings.widthDots);
-  await t.invoke('print_receipt_raster', { printer: settings.name, width, height, bits });
+  await t.invoke('print_receipt_raster', { printer: settings.name, width, height, bits, mode: settings.mode ?? 'driver' });
   return true;
 }

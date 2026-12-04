@@ -1,11 +1,53 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { HourChart, TopProducts, WeekChart } from './Charts';
 import { Banknote, Clock, CreditCard, Phone, Plus, RotateCcw } from 'lucide-react';
 import type { OrderDto, PaymentDto, RoomDto } from '@ikki-dost/shared-types';
 import { deliveryStatusLabel, elapsed, formatTime, formatUzs, isToday } from '../lib/format';
-import { Badge, Button, Field, Modal, Spinner, Textarea, cn } from '../ui';
+import { Badge, Button, Field, Input, Modal, Spinner, Textarea, cn } from '../ui';
+
+/** Small modal asking for a name (keyboard on the till PC). */
+function NamePrompt({
+  open,
+  title,
+  label,
+  initial,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  open: boolean;
+  title: string;
+  label: string;
+  initial: string;
+  busy?: boolean;
+  onCancel: () => void;
+  onSave: (name: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    if (open) setValue(initial);
+  }, [open, initial]);
+  return (
+    <Modal open={open} onClose={onCancel} title={title}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.trim()) onSave(value.trim());
+        }}
+      >
+        <Field label={label}>
+          <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} onFocus={(e) => e.target.select()} className="h-12 text-lg" maxLength={64} />
+        </Field>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onCancel}>Bekor</Button>
+          <Button type="submit" disabled={!value.trim()} loading={busy}>Saqlash</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 
 // ===================== Xonalar =====================
 
@@ -13,13 +55,18 @@ export function HallScreen({
   rooms,
   loading,
   onOpen,
+  onAddRoom,
 }: {
   rooms: RoomDto[];
   loading: boolean;
   /** `people` is set when a free room is opened with a chosen guest count. */
   onOpen: (roomId: string, people?: number) => void;
+  onAddRoom: (name: string) => Promise<void>;
 }) {
   const [picker, setPicker] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const nextName = String(rooms.reduce((m, r) => Math.max(m, Number(r.name.replace(/\D/g, '')) || 0), 0) + 1);
   const active = rooms.filter((r) => r.isActive);
   if (loading) return <Center><Spinner /></Center>;
   return (
@@ -73,15 +120,44 @@ export function HallScreen({
             </div>
           );
         })}
+        <div className="flex justify-center">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setAdding(true);
+            }}
+            className="flex h-32 w-32 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-[#c3c7ce] text-ink-soft hover:border-primary hover:text-primary"
+          >
+            <Plus size={30} />
+            <span className="text-sm font-semibold">Xona qo‘shish</span>
+          </button>
+        </div>
       </div>
-      {active.length === 0 && <Center>Xonalar yo‘q — ega Mini App’da qo‘shadi.</Center>}
+      <NamePrompt
+        open={adding}
+        title="Yangi xona"
+        label="Xona nomi yoki raqami"
+        initial={nextName}
+        busy={saving}
+        onCancel={() => setAdding(false)}
+        onSave={async (name) => {
+          setSaving(true);
+          try {
+            await onAddRoom(name);
+            setAdding(false);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      />
     </div>
   );
 }
 
 // ===================== Saboy =====================
 
-export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderDto[]; loading: boolean; onOpen: (orderId: string) => void; onNew: () => void }) {
+export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderDto[]; loading: boolean; onOpen: (orderId: string) => void; onNew: (name: string) => void }) {
+  const [naming, setNaming] = useState(false);
   const list = orders
     .filter((o) => o.type === 'DELIVERY' && o.status !== 'CANCELLED' && (isToday(o.createdAt) || o.outstandingAmount > 0))
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
@@ -90,7 +166,7 @@ export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderD
     <div className="h-full overflow-y-auto p-4">
       <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
         <button
-          onClick={onNew}
+          onClick={() => setNaming(true)}
           className="flex h-40 flex-col items-center justify-center gap-2 rounded-2xl bg-primary text-white shadow-sm transition hover:bg-primary-700 active:scale-[0.98]"
         >
           <Plus size={32} />
@@ -107,7 +183,10 @@ export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderD
             )}
           >
             <div className="flex items-start justify-between gap-2">
-              <p className="text-2xl font-bold">#{o.orderNumber}</p>
+              <div className="min-w-0">
+                <p className="truncate text-xl font-bold">{o.delivery?.customerName && o.delivery.customerName !== 'Saboy' ? o.delivery.customerName : 'Saboy'}</p>
+                <p className="text-xs text-ink-faint">#{o.orderNumber}</p>
+              </div>
               <Badge tone={o.outstandingAmount > 0 ? 'amber' : 'green'}>{o.outstandingAmount > 0 ? 'To‘lanmagan' : 'To‘langan'}</Badge>
             </div>
             <div>
@@ -119,6 +198,17 @@ export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderD
           </button>
         ))}
       </div>
+      <NamePrompt
+        open={naming}
+        title="Yangi saboy"
+        label="Saboy nomi (mijoz ismi yoki raqam)"
+        initial={`Saboy ${list.filter((o) => isToday(o.createdAt)).length + 1}`}
+        onCancel={() => setNaming(false)}
+        onSave={(name) => {
+          setNaming(false);
+          onNew(name);
+        }}
+      />
     </div>
   );
 }

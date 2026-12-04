@@ -18,6 +18,7 @@ export function PrinterSettingsModal({ open, onClose, notify }: { open: boolean;
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [name, setName] = useState('');
   const [widthDots, setWidthDots] = useState<PrinterSettings['widthDots']>(576);
+  const [mode, setMode] = useState<NonNullable<PrinterSettings['mode']>>('driver');
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +32,7 @@ export function PrinterSettingsModal({ open, onClose, notify }: { open: boolean;
       const saved = loadPrinterSettings();
       setName(saved?.name && list.some((p) => p.name === saved.name) ? saved.name : guessReceiptPrinter(list)?.name ?? '');
       if (saved?.widthDots) setWidthDots(saved.widthDots);
+      if (saved?.mode) setMode(saved.mode);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -42,7 +44,7 @@ export function PrinterSettingsModal({ open, onClose, notify }: { open: boolean;
     if (open) void load();
   }, [open]);
 
-  const settings: PrinterSettings = { name, widthDots };
+  const settings: PrinterSettings = { name, widthDots, mode };
 
   return (
     <Modal open={open} onClose={onClose} title="Chek printeri">
@@ -75,6 +77,22 @@ export function PrinterSettingsModal({ open, onClose, notify }: { open: boolean;
                   className={cn('h-12 rounded-xl text-sm font-semibold ring-1', widthDots === w ? 'bg-primary text-white ring-primary' : 'bg-white ring-line')}
                 >
                   {w === 576 ? '80 mm' : '58 mm'}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Field label="Usul" hint="Chek chiqmasa, ikkinchi usulni sinab ko‘ring.">
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                ['driver', 'Windows drayveri'],
+                ['raw', 'To‘g‘ridan (ESC/POS)'],
+              ] as const).map(([m, label]) => (
+                <button
+                  key={m}
+                  onClick={() => setMode(m)}
+                  className={cn('h-12 rounded-xl text-sm font-semibold ring-1', mode === m ? 'bg-primary text-white ring-primary' : 'bg-white ring-line')}
+                >
+                  {label}
                 </button>
               ))}
             </div>

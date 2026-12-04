@@ -410,3 +410,20 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
   (`tauri build --no-bundle`, artifact `ikki-dost-kassa-exe` →
   `IkkiDost-Kassa-<version>.exe`); the MSI and the Linux AppImage workflow were
   removed. The exe needs the WebView2 runtime (preinstalled on Windows 10/11).
+
+## Cashier 0.5.0 — fixes from the first day at the till (2026-12-04)
+- **Every tap is saved at once** (till behaviour): tapping a product adds it to the
+  room/saboy bill on the server immediately; the keypad edits the selected line and
+  commits after a short pause; the bin removes a line (new `DELETE
+  /orders/:id/items/:itemId`, kept as CANCELLED; removing the last line cancels the
+  empty order). Before, items stayed in an unsaved draft and were lost when staff
+  switched screens with the top tabs — reported as "can't add to a room/saboy".
+- **Add rooms from the till:** «Xona qo‘shish» tile (name prefilled with the next number).
+- **Named saboy:** «Yangi saboy» asks for a name on the PC (prefilled «Saboy N»);
+  tiles and the ticket show it.
+- **Printing through the Windows driver (default):** the receipt bitmap is drawn with
+  GDI on the selected printer, silently — the same path other till apps use. ESC/POS
+  RAW stays as an alternative in 🖨 settings («Usul»). Print errors now show in a dialog.
+- API tests 57/57; Windows code cross-checked with `cargo check --target
+  x86_64-pc-windows-gnu`; desktop flows verified in headless Chrome. Printing is
+  still unverified on the real Xprinter.

@@ -154,6 +154,7 @@ export class ApiClient {
   createOrder(input: CreateOrderInput) { return this.post<OrderDto>('/orders', input); }
   addOrderItems(orderId: string, input: AddOrderItemsInput) { return this.post<OrderDto>(`/orders/${orderId}/items`, input); }
   updateOrderItem(orderId: string, itemId: string, input: UpdateOrderItemInput) { return this.patch<OrderDto>(`/orders/${orderId}/items/${itemId}`, input); }
+  removeOrderItem(orderId: string, itemId: string) { return this.del<OrderDto>(`/orders/${orderId}/items/${itemId}`); }
   setItemStatus(orderId: string, itemId: string, input: ItemStatusInput) { return this.post<OrderDto>(`/orders/${orderId}/items/${itemId}/status`, input); }
   cancelOrder(orderId: string, input: CancelOrderInput) { return this.post<OrderDto>(`/orders/${orderId}/cancel`, input); }
   orderHistory(orderId: string) { return this.get<Array<{ id: string; fromStatus: string | null; toStatus: string; actorName: string; note: string | null; createdAt: string }>>(`/orders/${orderId}/history`); }

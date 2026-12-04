@@ -166,6 +166,16 @@ function Pos() {
             rooms={rooms}
             loading={roomsQuery.isLoading}
             onOpen={(roomId, people) => setScreen({ kind: 'order', target: { kind: 'room', roomId, people }, from: 'hall' })}
+            onAddRoom={async (name) => {
+              try {
+                await api.createRoom({ name });
+                notify(`Xona qo‘shildi: ${name}`);
+                await qc.invalidateQueries({ queryKey: ['rooms'] });
+              } catch (e) {
+                notify(e instanceof Error ? e.message : 'Xona qo‘shib bo‘lmadi');
+                throw e;
+              }
+            }}
           />
         )}
         {screen.kind === 'saboy' && (
@@ -173,7 +183,7 @@ function Pos() {
             orders={ordersQuery.data ?? []}
             loading={ordersQuery.isLoading}
             onOpen={(orderId) => setScreen({ kind: 'order', target: { kind: 'saboy', orderId }, from: 'saboy' })}
-            onNew={() => setScreen({ kind: 'order', target: { kind: 'saboy', orderId: null }, from: 'saboy' })}
+            onNew={(name) => setScreen({ kind: 'order', target: { kind: 'saboy', orderId: null, name }, from: 'saboy' })}
           />
         )}
         {screen.kind === 'today' && (

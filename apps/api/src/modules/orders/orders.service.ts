@@ -252,6 +252,43 @@ export class OrdersService {
     return dto;
   }
 
+  /**
+   * Remove a mistaken line from an unfinished order (no kitchen workflow: the
+   * till fixes typos directly). The line is kept as CANCELLED for the audit trail.
+   */
+  async removeItem(orderId: string, itemId: string, actor: { id: string; fullName: string; role: string }): Promise<OrderDto> {
+    const dto = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order) throw new NotFoundException('Buyurtma topilmadi');
+      if (order.status === 'COMPLETED' || order.status === 'CANCELLED') {
+        throw new BadRequestException('Yakunlangan buyurtmadan mahsulot o‘chirib bo‘lmaydi');
+      }
+      const item = await tx.orderItem.findFirst({ where: { id: itemId, orderId } });
+      if (!item) throw new NotFoundException('Mahsulot topilmadi');
+      if (item.status === 'CANCELLED') return loadOrder(tx, orderId);
+      const active = await tx.orderItem.count({ where: { orderId, status: { not: 'CANCELLED' } } });
+      if (active <= 1 && order.paidAmount > 0) {
+        throw new BadRequestException('To‘lov qilingan buyurtmaning oxirgi mahsulotini o‘chirib bo‘lmaydi');
+      }
+      await tx.orderItem.update({ where: { id: itemId }, data: { status: 'CANCELLED' } });
+      await tx.orderStatusHistory.create({
+        data: { orderId, fromStatus: order.status, toStatus: order.status, actorId: actor.id, note: `«${item.productName}» o‘chirildi` },
+      });
+      if (active <= 1) {
+        // Nothing left: cancel the empty order so the room/saboy does not stay open with 0 so‘m.
+        await tx.order.update({ where: { id: orderId }, data: { status: 'CANCELLED', serviceFeeAmount: 0 } });
+        await tx.orderStatusHistory.create({
+          data: { orderId, fromStatus: order.status, toStatus: 'CANCELLED', actorId: actor.id, note: 'Barcha mahsulotlar o‘chirildi' },
+        });
+      }
+      await recomputeOrderTotals(tx, orderId);
+      if (order.roomSessionId) await recomputeSessionTotals(tx, order.roomSessionId);
+      return loadOrder(tx, orderId);
+    });
+    this.rt.emitToRoles(['OWNER', 'CASHIER', 'WAITER'], RtEvent.ORDER_UPDATED, dto);
+    return dto;
+  }
+
   /** Chef: mark item PREPARING/READY. Waiter (or owner): mark item SERVED. */
   async setItemStatus(orderId: string, itemId: string, input: ItemStatusInput, actor: { id: string; fullName: string; role: string }): Promise<OrderDto> {
     if (input.status === 'SERVED' && actor.role !== 'WAITER' && actor.role !== 'OWNER' && actor.role !== 'CASHIER') {

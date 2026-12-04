@@ -187,6 +187,24 @@ describe('Telegram identity and customer registration', () => {
   });
 });
 
+describe('Till fixes a mistaken line', () => {
+  it('removes one line and recomputes totals; removing the last line cancels the order', async () => {
+    const res = await req(ctx, 'POST', '/orders', { type: 'DELIVERY', numberOfPeople: 0, items: [{ productId: productChoy.id, quantity: '2' }, { productId: productNon.id, quantity: '1' }] }, ctx.tokens.cashier);
+    expect(res.status).toBe(201);
+    const order = res.body;
+    const choy = order.items.find((i: { productName: string }) => i.productName === 'Чой');
+    const non = order.items.find((i: { productName: string }) => i.productName === 'Нон');
+    const first = await req(ctx, 'DELETE', `/orders/${order.id}/items/${choy.id}`, undefined, ctx.tokens.cashier);
+    expect(first.status).toBe(200);
+    expect(first.body.totalAmount).toBe(non.lineTotal);
+    expect(first.body.status).not.toBe('CANCELLED');
+    const last = await req(ctx, 'DELETE', `/orders/${order.id}/items/${non.id}`, undefined, ctx.tokens.cashier);
+    expect(last.status).toBe(200);
+    expect(last.body.status).toBe('CANCELLED');
+    expect(last.body.totalAmount).toBe(0);
+  });
+});
+
 describe('Desktop cashier kiosk login', () => {
   const kiosk = (key?: string) =>
     fetch(`${ctx.baseUrl}/auth/kiosk`, { method: 'POST', headers: key ? { 'x-kiosk-key': key } : {} });

@@ -115,6 +115,106 @@ mod os {
         }
     }
 
+    /// Prints the 1-bit bitmap through the printer's own Windows driver
+    /// (no dialog), scaled to the printable width. Long receipts continue on
+    /// the next page. This is how dedicated till software prints.
+    pub fn print_driver(printer: &str, width: u32, height: u32, bits: &[u8]) -> Result<(), String> {
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateDCW, DeleteDC, GetDeviceCaps, StretchDIBits, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HORZRES,
+            RGBQUAD, SRCCOPY, VERTRES,
+        };
+        use windows_sys::Win32::Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
+
+        #[repr(C)]
+        struct MonoBitmapInfo {
+            header: BITMAPINFOHEADER,
+            colors: [RGBQUAD; 2],
+        }
+
+        // DIB rows are padded to 4 bytes; our rows are padded to 1 byte.
+        let src_stride = ((width + 7) / 8) as usize;
+        let dib_stride = (((width + 31) / 32) * 4) as usize;
+        let mut dib = vec![0u8; dib_stride * height as usize];
+        for y in 0..height as usize {
+            dib[y * dib_stride..y * dib_stride + src_stride].copy_from_slice(&bits[y * src_stride..(y + 1) * src_stride]);
+        }
+
+        unsafe {
+            let name = wide(printer);
+            let hdc = CreateDCW(null(), name.as_ptr(), null(), null());
+            if hdc.is_null() {
+                return Err(format!("“{}” printeriga ulanib bo‘lmadi", printer));
+            }
+            let page_w = GetDeviceCaps(hdc, HORZRES as i32).max(1);
+            let page_h = GetDeviceCaps(hdc, VERTRES as i32).max(1);
+            let scale = page_w as f64 / width as f64;
+            let rows_per_page = ((page_h as f64 / scale).floor() as u32).max(1);
+
+            let doc_name = wide("Ikki Do'st chek");
+            let doc = DOCINFOW {
+                cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+                lpszDocName: doc_name.as_ptr(),
+                lpszOutput: null(),
+                lpszDatatype: null(),
+                fwType: 0,
+            };
+            if StartDocW(hdc, &doc) <= 0 {
+                DeleteDC(hdc);
+                return Err("Chop etish ishini boshlab bo‘lmadi".into());
+            }
+            let mut result = Ok(());
+            let mut top = 0u32;
+            while top < height {
+                let rows = rows_per_page.min(height - top);
+                let info = MonoBitmapInfo {
+                    header: BITMAPINFOHEADER {
+                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: width as i32,
+                        biHeight: -(rows as i32), // top-down rows
+                        biPlanes: 1,
+                        biBitCount: 1,
+                        biCompression: BI_RGB,
+                        biSizeImage: 0,
+                        biXPelsPerMeter: 0,
+                        biYPelsPerMeter: 0,
+                        biClrUsed: 2,
+                        biClrImportant: 2,
+                    },
+                    // bit 0 = white paper, bit 1 = black ink
+                    colors: [
+                        RGBQUAD { rgbBlue: 255, rgbGreen: 255, rgbRed: 255, rgbReserved: 0 },
+                        RGBQUAD { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbReserved: 0 },
+                    ],
+                };
+                StartPage(hdc);
+                let drawn = StretchDIBits(
+                    hdc,
+                    0,
+                    0,
+                    page_w,
+                    (rows as f64 * scale).round() as i32,
+                    0,
+                    0,
+                    width as i32,
+                    rows as i32,
+                    dib[top as usize * dib_stride..].as_ptr() as *const _,
+                    &info as *const MonoBitmapInfo as *const _,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+                EndPage(hdc);
+                if drawn == 0 {
+                    result = Err("Chekni printerga chizib bo‘lmadi".to_string());
+                    break;
+                }
+                top += rows;
+            }
+            EndDoc(hdc);
+            DeleteDC(hdc);
+            result
+        }
+    }
+
     pub fn print_raw(printer: &str, data: &[u8]) -> Result<(), String> {
         unsafe {
             let name = wide(printer);
@@ -179,6 +279,11 @@ mod os {
             .collect())
     }
 
+    /// Outside Windows the driver path falls back to ESC/POS via CUPS.
+    pub fn print_driver(printer: &str, width: u32, height: u32, bits: &[u8]) -> Result<(), String> {
+        print_raw(printer, &super::escpos_raster(width, height, bits)?)
+    }
+
     pub fn print_raw(printer: &str, data: &[u8]) -> Result<(), String> {
         let mut child = Command::new("lp")
             .args(["-d", printer, "-o", "raw"])
@@ -207,12 +312,28 @@ pub fn list_printers() -> Result<Vec<PrinterInfo>, String> {
 }
 
 /// `bits`: 1 bit per pixel, MSB first, 1 = black, rows padded to whole bytes.
+/// `mode`: "driver" (Windows printer driver, default) or "raw" (ESC/POS bytes).
 #[tauri::command]
-pub async fn print_receipt_raster(printer: String, width: u32, height: u32, bits: Vec<u8>) -> Result<(), String> {
-    let job = escpos_raster(width, height, &bits)?;
-    tauri::async_runtime::spawn_blocking(move || os::print_raw(&printer, &job))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn print_receipt_raster(
+    printer: String,
+    width: u32,
+    height: u32,
+    bits: Vec<u8>,
+    mode: Option<String>,
+) -> Result<(), String> {
+    if bits.len() != ((width + 7) / 8) as usize * height as usize {
+        return Err("Chek rasmi noto‘g‘ri".into());
+    }
+    let raw = mode.as_deref() == Some("raw");
+    tauri::async_runtime::spawn_blocking(move || {
+        if raw {
+            os::print_raw(&printer, &escpos_raster(width, height, &bits)?)
+        } else {
+            os::print_driver(&printer, width, height, &bits)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

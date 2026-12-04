@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UsePipes } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UsePipes } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { OrderDto } from '@ikki-dost/shared-types';
 import {
@@ -67,6 +67,12 @@ export class OrdersController {
   @UsePipes(new ZodValidationPipe(updateOrderItemSchema))
   updateItem(@Param('id') id: string, @Param('itemId') itemId: string, @Body() input: UpdateOrderItemInput, @CurrentUser() actor: RequestUser): Promise<OrderDto> {
     return this.orders.updateItem(id, itemId, input, actor);
+  }
+
+  @Delete(':id/items/:itemId')
+  @Roles('OWNER', 'WAITER', 'CASHIER')
+  removeItem(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() actor: RequestUser): Promise<OrderDto> {
+    return this.orders.removeItem(id, itemId, actor);
   }
 
   @Post(':id/items/:itemId/status')

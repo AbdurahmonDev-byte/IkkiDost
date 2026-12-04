@@ -11,7 +11,7 @@ import { ReceiptModal, printReceipt, type ReceiptData } from './Receipt';
 
 export type OrderTarget =
   | { kind: 'room'; roomId: string; people?: number }
-  | { kind: 'saboy'; orderId: string | null };
+  | { kind: 'saboy'; orderId: string | null; name?: string };
 
 interface DraftLine {
   productId: string;
@@ -92,17 +92,20 @@ export function OrderScreen({
   const loadingBill = (isRoom && !!sessionId && sessionQuery.isLoading) || (!!saboyId && saboyQuery.isLoading);
   const savedItems = billOrders.flatMap((o) => o.items.filter((i) => i.status !== 'CANCELLED'));
 
-  // ---------- draft ----------
-  const [lines, setLines] = useState<DraftLine[]>([]);
+  // ---------- live ticket (every tap is saved immediately, like a till) ----------
   const [people, setPeople] = useState(0);
+  /** Selected bill line (order item id) that the keypad edits. */
   const [selected, setSelected] = useState<string | null>(null);
+  /** Quantity being typed for the selected line, committed after a short pause. */
+  const [editQty, setEditQty] = useState<string | null>(null);
   const [mode, setMode] = useState<KeyMode>('qty');
+  const [pending, setPending] = useState(0);
   /** First key after selecting a line replaces its quantity instead of appending. */
   const freshKey = useRef(true);
   const targetKey = target.kind === 'room' ? `r:${target.roomId}` : `s:${target.orderId ?? 'new'}`;
   useEffect(() => {
-    setLines([]);
     setSelected(null);
+    setEditQty(null);
     setMode('qty');
   }, [targetKey]);
   useEffect(() => {
@@ -110,35 +113,139 @@ export function OrderScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey, hasBill]);
 
-  const needsNewOrder = !appendTo;
-  const draft = lines
-    .map((l) => ({ ...l, product: byId.get(l.productId) }))
-    .filter((l): l is DraftLine & { product: ProductDto } => Boolean(l.product));
-  const validDraft = draft.filter((l) => Number(l.qty) > 0);
-  const draftItems = validDraft.reduce((s, l) => s + lineTotalUzs(l.product.price, Number(l.qty)), 0);
-  const draftFee = needsNewOrder && validDraft.length && feeQuery.data ? computeServiceFee(feeQuery.data, isRoom ? 'DINE_IN' : 'DELIVERY', people).amount : 0;
-  const grandItems = savedItems.reduce((s, i) => s + i.lineTotal, 0) + draftItems;
-  const grandFee = billFee + draftFee;
-  const toPay = outstanding + draftItems + draftFee;
+  // Operations run one after another so quick taps never create two orders.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** Latest open order as returned by the API (ahead of the refetched queries). */
+  const openRef = useRef<OrderDto | null>(null);
+  useEffect(() => {
+    openRef.current = appendTo;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, appendTo?.id, appendTo?.updatedAt]);
 
-  const setQty = (productId: string, qty: string) =>
-    setLines((ls) => (ls.some((l) => l.productId === productId) ? ls.map((l) => (l.productId === productId ? { ...l, qty } : l)) : [...ls, { productId, qty }]));
-  const removeLine = (productId: string) => {
-    setLines((ls) => ls.filter((l) => l.productId !== productId));
-    if (selected === productId) setSelected(null);
+  const refresh = () => {
+    for (const key of ['rooms', 'orders', 'session', 'order', 'order-payments', 'payments-today', 'dashboard']) {
+      void qc.invalidateQueries({ queryKey: [key] });
+    }
+  };
+
+  const run = <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    setPending((n) => n + 1);
+    const next = queue.current.then(fn).then(
+      (r) => r,
+      (e) => {
+        notify(errorText(e, 'Saqlab bo‘lmadi'));
+        return undefined;
+      },
+    );
+    queue.current = next.finally(() => {
+      setPending((n) => n - 1);
+      refresh();
+    });
+    return next;
+  };
+
+  const adopt = (order: OrderDto) => {
+    openRef.current = order.status === 'COMPLETED' || order.status === 'CANCELLED' ? null : order;
+    if (target.kind === 'saboy' && !target.orderId) onTargetChange({ kind: 'saboy', orderId: order.id, name: target.name });
+  };
+
+  const needsNewOrder = !appendTo;
+  const billLines = billOrders.flatMap((o) =>
+    o.items.filter((i) => i.status !== 'CANCELLED').map((i) => ({ item: i, editable: isOpenOrder(o) })),
+  );
+  const grandItems = billLines.reduce((s, l) => s + l.item.lineTotal, 0);
+  const grandFee = billFee;
+  const toPay = outstanding;
+  const lines = billLines.filter((l) => l.editable).map((l) => ({ productId: l.item.productId ?? '' }));
+  const saveMutation = { isPending: pending > 0 };
+
+  const commitQty = (itemId: string, qty: string | null) => {
+    if (qty === null) return;
+    const order = openRef.current;
+    const line = billLines.find((l) => l.item.id === itemId);
+    setEditQty(null);
+    if (!order || !line || !line.editable) return;
+    const n = Number(qty);
+    if (!(n > 0)) {
+      void run(async () => adopt(await api.removeOrderItem(order.id, itemId)));
+      return;
+    }
+    if (quantityForApi(n) === quantityForApi(Number(line.item.quantity))) return;
+    void run(async () => adopt(await api.updateOrderItem(order.id, itemId, { quantity: quantityForApi(n) })));
+  };
+
+  // Commit a typed quantity after a pause, or when the line/screen changes.
+  const editRef = useRef<{ itemId: string; qty: string } | null>(null);
+  useEffect(() => {
+    editRef.current = selected && editQty !== null ? { itemId: selected, qty: editQty } : null;
+    if (!selected || editQty === null) return;
+    const id = setTimeout(() => commitQty(selected, editQty), 1200);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, editQty]);
+  const flush = async () => {
+    const e = editRef.current;
+    if (e) commitQty(e.itemId, e.qty);
+    await queue.current.catch(() => undefined);
+  };
+  useEffect(
+    () => () => {
+      const e = editRef.current;
+      if (e) commitQty(e.itemId, e.qty);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const removeLine = (itemId: string) => {
+    if (selected === itemId) {
+      setSelected(null);
+      setEditQty(null);
+      editRef.current = null;
+    }
+    void run(async () => {
+      const order = openRef.current;
+      if (order) adopt(await api.removeOrderItem(order.id, itemId));
+    });
   };
 
   const tapProduct = (p: ProductDto) => {
-    const cur = lines.find((l) => l.productId === p.id);
-    if (cur && !isMassUnit(p.unit)) setQty(p.id, quantityForApi(Number(cur.qty || 0) + 1));
-    else if (!cur) setQty(p.id, '1');
-    setSelected(p.id);
+    const e = editRef.current;
+    if (e) commitQty(e.itemId, e.qty);
     setMode('qty');
     freshKey.current = true;
+    void run(async () => {
+      const open = openRef.current;
+      const existing = open?.items.find((i) => i.productId === p.id && i.status !== 'CANCELLED');
+      let order: OrderDto;
+      if (open && existing) {
+        if (isMassUnit(p.unit)) {
+          setSelected(existing.id);
+          return;
+        }
+        order = await api.updateOrderItem(open.id, existing.id, { quantity: quantityForApi(Number(existing.quantity) + 1) });
+      } else if (open) {
+        order = await api.addOrderItems(open.id, { items: [{ productId: p.id, quantity: '1' }] });
+      } else if (isRoom) {
+        order = await api.createOrder({ type: 'DINE_IN', roomId: target.roomId, numberOfPeople: people, items: [{ productId: p.id, quantity: '1' }] });
+      } else {
+        const name = target.kind === 'saboy' ? target.name?.trim() : '';
+        order = await api.createOrder({
+          type: 'DELIVERY',
+          numberOfPeople: 0,
+          items: [{ productId: p.id, quantity: '1' }],
+          ...(name ? { customerName: name } : {}),
+        });
+      }
+      adopt(order);
+      const line = [...order.items].reverse().find((i) => i.productId === p.id && i.status !== 'CANCELLED');
+      if (line) setSelected(line.id);
+    });
   };
 
   const pressKey = (k: string) => {
     if (mode === 'people') {
+      if (!needsNewOrder) return notify('Mehmonlar soni hisob ochilganda belgilanadi');
       const cur = freshKey.current ? '' : String(people);
       freshKey.current = false;
       if (k === 'C') return setPeople(0);
@@ -146,12 +253,11 @@ export function OrderScreen({
       if (!/^\d$/.test(k)) return;
       return setPeople(Math.min(500, Number(cur + k)));
     }
-    if (!selected) return notify('Avval o‘ngdan mahsulot tanlang');
-    const line = lines.find((l) => l.productId === selected);
-    const product = byId.get(selected);
-    if (!line || !product) return;
-    const decimals = isMassUnit(product.unit) ? 3 : 0;
-    let v = freshKey.current ? '' : line.qty;
+    const line = billLines.find((l) => l.item.id === selected);
+    if (!selected || !line) return notify('Avval o‘ngdan mahsulot tanlang');
+    if (!line.editable) return notify('To‘langan buyurtmani o‘zgartirib bo‘lmaydi');
+    const decimals = isMassUnit(line.item.productUnit) ? 3 : 0;
+    let v = freshKey.current ? '' : editQty ?? String(Number(line.item.quantity));
     freshKey.current = false;
     if (k === 'C') v = '';
     else if (k === '⌫') v = v.slice(0, -1);
@@ -164,56 +270,34 @@ export function OrderScreen({
       v = v === '0' ? k : v + k;
       if (v.length > 7) return;
     }
-    setQty(selected, v);
+    setEditQty(v);
   };
-
-  // ---------- mutations ----------
-  const refresh = () => {
-    for (const key of ['rooms', 'orders', 'session', 'order', 'order-payments', 'payments-today', 'dashboard']) {
-      void qc.invalidateQueries({ queryKey: [key] });
-    }
-  };
-
-  const saveMutation = useMutation({
-    mutationFn: async (): Promise<OrderDto | null> => {
-      if (validDraft.length === 0) return null;
-      const items = validDraft.map((l) => ({ productId: l.productId, quantity: quantityForApi(Number(l.qty)) }));
-      if (appendTo) return api.addOrderItems(appendTo.id, { items });
-      if (isRoom) return api.createOrder({ type: 'DINE_IN', roomId: target.roomId, numberOfPeople: people, items });
-      return api.createOrder({ type: 'DELIVERY', numberOfPeople: people, items });
-    },
-    onSuccess: (order) => {
-      setLines([]);
-      setSelected(null);
-      refresh();
-      if (order && target.kind === 'saboy' && !target.orderId) onTargetChange({ kind: 'saboy', orderId: order.id });
-    },
-    onError: (e) => notify(errorText(e, 'Saqlab bo‘lmadi')),
-  });
 
   const save = async (): Promise<boolean> => {
-    if (lines.some((l) => !(Number(l.qty) > 0))) setLines((ls) => ls.filter((l) => Number(l.qty) > 0));
-    if (validDraft.length === 0) return true;
-    try {
-      await saveMutation.mutateAsync();
-      return true;
-    } catch {
-      return false;
-    }
+    await flush();
+    return true;
   };
 
   const goBack = async () => {
-    if (await save()) onBack();
+    await flush();
+    onBack();
   };
 
   const [paying, setPaying] = useState(false);
   const openPayment = async () => {
-    if (!(await save())) return;
+    await flush();
     setPaying(true);
   };
 
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
-  const title = isRoom ? room?.name ?? 'Xona' : saboy ? `Saboy #${saboy.orderNumber}` : 'Yangi saboy';
+  const saboyName = saboy?.delivery?.customerName && saboy.delivery.customerName !== 'Saboy' ? saboy.delivery.customerName : '';
+  const title = isRoom
+    ? room?.name ?? 'Xona'
+    : saboy
+      ? `${saboyName || 'Saboy'} · #${saboy.orderNumber}`
+      : target.kind === 'saboy' && target.name
+        ? target.name
+        : 'Yangi saboy';
   const receiptData = (): ReceiptData => ({
     heading: title,
     subheading: isRoom ? `${billOrders.reduce((s, o) => s + o.numberOfPeople, 0) || ''} kishi`.trim() : 'Saboy',
@@ -272,7 +356,7 @@ export function OrderScreen({
                 payments: pays,
               });
             } catch (e) {
-              notify(`Chek chiqmadi: ${errorText(e, 'printer xatosi')}`);
+              window.alert(`Chek chiqmadi: ${errorText(e, 'printer xatosi')}\n\nYuqoridagi 🖨 tugmasidan printerni tekshiring.`);
             }
           }
           if (fullyPaid && isRoom && sessionId) {
@@ -317,44 +401,49 @@ export function OrderScreen({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {loadingBill && <div className="flex justify-center py-8"><Spinner /></div>}
-          {savedItems.map((i) => (
-            <div key={i.id} className="grid grid-cols-[1fr_96px_88px_104px_36px] items-center gap-2 border-b border-line/70 bg-white/60 px-3 py-2.5 text-sm">
-              <span className="truncate font-semibold">{i.productName}</span>
-              <span className="text-right">{num(i.unitPrice)}</span>
-              <span className="text-right">{formatQty(i.quantity, i.productUnit)}</span>
-              <span className="text-right font-semibold">{num(i.lineTotal)}</span>
-              <span />
-            </div>
-          ))}
-          {draft.map((l) => (
-            <div
-              key={l.productId}
-              onClick={() => {
-                setSelected(l.productId);
-                setMode('qty');
-                freshKey.current = true;
-              }}
-              className={cn(
-                'grid cursor-pointer grid-cols-[1fr_96px_88px_104px_36px] items-center gap-2 border-b border-line/70 px-3 py-2.5 text-sm',
-                selected === l.productId ? 'bg-white ring-2 ring-inset ring-primary' : 'bg-white',
-              )}
-            >
-              <span className="truncate font-semibold">{l.product.name}</span>
-              <span className="text-right">{num(l.product.price)}</span>
-              <span className={cn('text-right', !(Number(l.qty) > 0) && 'text-red-600')}>{l.qty || '0'} {formatQty('1', l.product.unit).replace(/^1\s?/, '')}</span>
-              <span className="text-right font-semibold">{Number(l.qty) > 0 ? num(lineTotalUzs(l.product.price, Number(l.qty))) : '0'}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeLine(l.productId);
+          {billLines.map(({ item: i, editable }) => {
+            const isSel = selected === i.id;
+            const qty = isSel && editQty !== null ? editQty : String(Number(i.quantity));
+            const unit = formatQty('1', i.productUnit).replace(/^1\s?/, '');
+            return (
+              <div
+                key={i.id}
+                onClick={() => {
+                  if (!editable) return;
+                  const e = editRef.current;
+                  if (e && e.itemId !== i.id) commitQty(e.itemId, e.qty);
+                  setSelected(i.id);
+                  setMode('qty');
+                  freshKey.current = true;
                 }}
-                className="flex h-8 w-8 items-center justify-center rounded text-ink-faint hover:bg-red-50 hover:text-red-600"
+                className={cn(
+                  'grid grid-cols-[1fr_96px_88px_104px_36px] items-center gap-2 border-b border-line/70 px-3 py-2.5 text-sm',
+                  editable ? 'cursor-pointer bg-white' : 'bg-white/50 text-ink-soft',
+                  isSel && 'ring-2 ring-inset ring-primary',
+                )}
               >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
-          {!loadingBill && savedItems.length === 0 && draft.length === 0 && (
+                <span className="truncate font-semibold">{i.productName}</span>
+                <span className="text-right">{num(i.unitPrice)}</span>
+                <span className={cn('text-right', isSel && editQty !== null && 'font-bold text-primary')}>{qty || '0'} {unit}</span>
+                <span className="text-right font-semibold">{num(isSel && editQty !== null && Number(editQty) > 0 ? lineTotalUzs(i.unitPrice, Number(editQty)) : i.lineTotal)}</span>
+                {editable ? (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeLine(i.id);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded text-ink-faint hover:bg-red-50 hover:text-red-600"
+                    title="O‘chirish"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                ) : (
+                  <span />
+                )}
+              </div>
+            );
+          })}
+          {!loadingBill && billLines.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-ink-soft">
               <UtensilsCrossed size={32} />
               <p>Buyurtma bo‘sh</p>
@@ -375,7 +464,6 @@ export function OrderScreen({
                     disabled={!sessionId}
                     onClick={() => {
                       setMenuOpen(false);
-                      if (validDraft.length) return notify('Avval mahsulotlarni saqlang');
                       if (outstanding > 0) setCloseReason('');
                       else closeMutation.mutate(undefined);
                     }}
@@ -395,16 +483,6 @@ export function OrderScreen({
                     Saboyni bekor qilish
                   </button>
                 )}
-                <button
-                  disabled={validDraft.length === 0}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void save();
-                  }}
-                  className="block w-full px-4 py-3 text-left hover:bg-paper disabled:opacity-40"
-                >
-                  Saqlash (to‘lovsiz)
-                </button>
               </div>
             )}
           </div>
@@ -455,10 +533,10 @@ export function OrderScreen({
           <Key onClick={() => pressKey('C')}>C</Key>
           <button
             onClick={() => void save()}
-            disabled={validDraft.length === 0 || saveMutation.isPending}
+            disabled={editQty === null}
             className="border-l border-line bg-paper text-sm font-semibold hover:bg-primary-50 disabled:opacity-40"
           >
-            Saqlash
+            {saveMutation.isPending ? <Spinner /> : 'OK'}
           </button>
         </div>
       </section>
