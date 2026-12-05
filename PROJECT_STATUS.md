@@ -427,3 +427,16 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
 - API tests 57/57; Windows code cross-checked with `cargo check --target
   x86_64-pc-windows-gnu`; desktop flows verified in headless Chrome. Printing is
   still unverified on the real Xprinter.
+
+## Cashier 0.6.0 — faster deletes, no portions (2026-12-05)
+- Food is sold by weight: migration `20261205090000_no_portion_unit` turns PORTION
+  products into KG (tea → PIECE); seed and Mini App product forms no longer offer
+  «Porsiya». Old order items keep their snapshot unit.
+- One-tap deletes on the till (with a quick confirm, no reason): bill/saboy
+  «Chekni o‘chirish» in the ⋯ menu (cancels unpaid orders, frees the room), 🗑 on
+  saboy tiles, «Xona o‘chirish» mode on the rooms screen (hides free rooms; a removed
+  name can be added back). API: cancel reason optional; rooms with an open bill
+  cannot be removed; re-adding a removed room name revives it.
+- Note: line delete (`DELETE /orders/:id/items/:itemId`, 0.5.0) needs this API on the
+  server — it reaches production when `main` is pushed (auto-deploy).
+- API tests 57/57; flows verified in headless Chrome against the local API.

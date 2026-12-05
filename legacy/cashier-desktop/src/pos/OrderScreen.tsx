@@ -320,17 +320,29 @@ export function OrderScreen({
     },
     onError: (e) => notify(errorText(e, 'Xonani yopib bo‘lmadi')),
   });
-  const [cancelReason, setCancelReason] = useState<string | null>(null);
-  const cancelMutation = useMutation({
-    mutationFn: (reason: string) => api.cancelOrder(saboyId!, { reason }),
+  /** «Chekni o‘chirish»: cancels the unpaid bill in one tap (no reason needed). */
+  const clearMutation = useMutation({
+    mutationFn: async () => {
+      await flush();
+      const open = billOrders.filter(isOpenOrder);
+      if (open.some((o) => o.paidAmount > 0)) throw new Error('To‘lov qilingan chekni o‘chirib bo‘lmaydi — avval to‘lovni qaytaring');
+      for (const o of open) await api.cancelOrder(o.id, { reason: 'Kassada o‘chirildi' });
+      if (isRoom && sessionId) await api.closeRoomSession(sessionId, {});
+    },
     onSuccess: () => {
-      setCancelReason(null);
       refresh();
-      notify('Saboy bekor qilindi');
+      notify(isRoom ? `${room?.name ?? 'Xona'} bo‘shatildi` : 'Saboy o‘chirildi');
       onBack();
     },
-    onError: (e) => notify(errorText(e, 'Bekor qilib bo‘lmadi')),
+    onError: (e) => {
+      refresh();
+      notify(errorText(e, 'O‘chirib bo‘lmadi'));
+    },
   });
+  const clearBill = () => {
+    setMenuOpen(false);
+    if (window.confirm(isRoom ? 'Chek o‘chirilsinmi? Xona bo‘shaydi.' : 'Saboy o‘chirilsinmi?')) clearMutation.mutate();
+  };
 
   if (paying) {
     return (
@@ -459,7 +471,14 @@ export function OrderScreen({
             </button>
             {menuOpen && (
               <div className="absolute bottom-12 left-0 z-20 w-60 overflow-hidden rounded-lg bg-white text-sm text-ink shadow-xl ring-1 ring-line">
-                {isRoom ? (
+                <button
+                  disabled={!hasBill || paid > 0 || clearMutation.isPending}
+                  onClick={clearBill}
+                  className="block w-full px-4 py-3 text-left font-semibold text-red-600 hover:bg-paper disabled:opacity-40"
+                >
+                  {isRoom ? 'Chekni o‘chirish' : 'Saboyni o‘chirish'}
+                </button>
+                {isRoom && (
                   <button
                     disabled={!sessionId}
                     onClick={() => {
@@ -470,17 +489,6 @@ export function OrderScreen({
                     className="block w-full px-4 py-3 text-left hover:bg-paper disabled:opacity-40"
                   >
                     {outstanding > 0 ? 'Qarz bilan yopish…' : 'Xonani yopish'}
-                  </button>
-                ) : (
-                  <button
-                    disabled={!saboy || saboy.paidAmount > 0 || saboy.status === 'COMPLETED'}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setCancelReason('');
-                    }}
-                    className="block w-full px-4 py-3 text-left text-red-600 hover:bg-paper disabled:opacity-40"
-                  >
-                    Saboyni bekor qilish
                   </button>
                 )}
               </div>
@@ -608,17 +616,6 @@ export function OrderScreen({
         </div>
       </Modal>
 
-      <Modal open={cancelReason !== null} onClose={() => setCancelReason(null)} title="Saboyni bekor qilish">
-        <Field label="Sabab">
-          <Textarea value={cancelReason ?? ''} onChange={(e) => setCancelReason(e.target.value)} placeholder="Masalan: mijoz bekor qildi" />
-        </Field>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setCancelReason(null)}>Yo‘q</Button>
-          <Button variant="danger" disabled={(cancelReason ?? '').trim().length < 2} loading={cancelMutation.isPending} onClick={() => cancelMutation.mutate((cancelReason ?? '').trim())}>
-            Bekor qilish
-          </Button>
-        </div>
-      </Modal>
     </div>
   );
 }

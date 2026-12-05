@@ -166,6 +166,15 @@ function Pos() {
             rooms={rooms}
             loading={roomsQuery.isLoading}
             onOpen={(roomId, people) => setScreen({ kind: 'order', target: { kind: 'room', roomId, people }, from: 'hall' })}
+            onRemoveRoom={async (room) => {
+              try {
+                await api.updateRoom(room.id, { isActive: false });
+                notify(`«${room.name}» o‘chirildi`);
+              } catch (e) {
+                notify(e instanceof Error ? e.message : 'Xonani o‘chirib bo‘lmadi');
+              }
+              void qc.invalidateQueries({ queryKey: ['rooms'] });
+            }}
             onAddRoom={async (name) => {
               try {
                 await api.createRoom({ name });
@@ -184,6 +193,15 @@ function Pos() {
             loading={ordersQuery.isLoading}
             onOpen={(orderId) => setScreen({ kind: 'order', target: { kind: 'saboy', orderId }, from: 'saboy' })}
             onNew={(name) => setScreen({ kind: 'order', target: { kind: 'saboy', orderId: null, name }, from: 'saboy' })}
+            onDelete={async (order) => {
+              try {
+                await api.cancelOrder(order.id, { reason: 'Kassada o‘chirildi' });
+                notify('Saboy o‘chirildi');
+              } catch (e) {
+                notify(e instanceof Error ? e.message : 'O‘chirib bo‘lmadi');
+              }
+              void qc.invalidateQueries({ queryKey: ['orders'] });
+            }}
           />
         )}
         {screen.kind === 'today' && (

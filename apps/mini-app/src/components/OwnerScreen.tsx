@@ -85,7 +85,7 @@ const OWNER_SECTIONS: Array<{
   },
 ];
 
-const UNITS: MeasurementUnit[] = ['PIECE', 'PORTION', 'KG', 'LITER', 'OTHER'];
+const UNITS: MeasurementUnit[] = ['KG', 'PIECE', 'LITER', 'OTHER'];
 const unitLabel: Record<MeasurementUnit, string> = {
   PIECE: 'Dona',
   PORTION: 'Porsiya',
@@ -118,7 +118,7 @@ export const OwnerScreen: React.FC<Props> = ({ token, onMenuChanged }) => {
   // New product form
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [unit, setUnit] = useState<MeasurementUnit>('PORTION');
+  const [unit, setUnit] = useState<MeasurementUnit>('KG');
   const [price, setPrice] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [newCategory, setNewCategory] = useState('');

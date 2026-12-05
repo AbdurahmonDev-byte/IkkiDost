@@ -44,7 +44,6 @@ const views: Array<{ id: CashierView; label: string; icon: typeof BarChart3 }> =
 
 const units: Array<{ value: MeasurementUnit; label: string }> = [
   { value: 'PIECE', label: 'Dona' },
-  { value: 'PORTION', label: 'Porsiya' },
   { value: 'KG', label: 'Kilogramm' },
   { value: 'LITER', label: 'Litr' },
   { value: 'OTHER', label: 'Boshqa' },
@@ -68,7 +67,7 @@ export const CashierScreen: React.FC<Props> = ({ token, onShowReceipt, onStartOr
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [addingProduct, setAddingProduct] = useState(false);
-  const [newProduct, setNewProduct] = useState({ name: '', categoryId: '', unit: 'PORTION' as MeasurementUnit, price: '', costPrice: '' });
+  const [newProduct, setNewProduct] = useState({ name: '', categoryId: '', unit: 'KG' as MeasurementUnit, price: '', costPrice: '' });
   const [paymentTarget, setPaymentTarget] = useState<PaymentTarget | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethodId, setPaymentMethodId] = useState('');

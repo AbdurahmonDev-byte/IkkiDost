@@ -202,7 +202,8 @@ export const updateOrderItemSchema = z.object({
 });
 export type UpdateOrderItemInput = z.infer<typeof updateOrderItemSchema>;
 
-export const cancelOrderSchema = z.object({ reason: z.string().min(2).max(500) });
+/** The till cancels in one tap, so the reason is optional. */
+export const cancelOrderSchema = z.object({ reason: z.string().trim().max(500).optional().default('Bekor qilindi') });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 
 export const itemStatusSchema = z.object({

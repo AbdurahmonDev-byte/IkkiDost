@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { HourChart, TopProducts, WeekChart } from './Charts';
-import { Banknote, Clock, CreditCard, Phone, Plus, RotateCcw } from 'lucide-react';
+import { Banknote, Check, Clock, CreditCard, Phone, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import type { OrderDto, PaymentDto, RoomDto } from '@ikki-dost/shared-types';
 import { deliveryStatusLabel, elapsed, formatTime, formatUzs, isToday } from '../lib/format';
 import { Badge, Button, Field, Input, Modal, Spinner, Textarea, cn } from '../ui';
@@ -56,14 +56,17 @@ export function HallScreen({
   loading,
   onOpen,
   onAddRoom,
+  onRemoveRoom,
 }: {
   rooms: RoomDto[];
   loading: boolean;
   /** `people` is set when a free room is opened with a chosen guest count. */
   onOpen: (roomId: string, people?: number) => void;
   onAddRoom: (name: string) => Promise<void>;
+  onRemoveRoom: (room: RoomDto) => void;
 }) {
   const [picker, setPicker] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const nextName = String(rooms.reduce((m, r) => Math.max(m, Number(r.name.replace(/\D/g, '')) || 0), 0) + 1);
@@ -79,14 +82,25 @@ export function HallScreen({
               <button
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (removing) {
+                    if (s) return;
+                    if (window.confirm(`«${r.name}» o‘chirilsinmi?`)) onRemoveRoom(r);
+                    return;
+                  }
                   if (s) onOpen(r.id);
                   else setPicker(picker === r.id ? null : r.id);
                 }}
                 className={cn(
                   'flex h-32 w-32 flex-col items-center justify-center rounded-md text-center shadow-sm transition active:scale-95',
                   s ? 'bg-[#243b31] text-white' : 'bg-[#d5d7dc] text-[#2c3340] hover:bg-[#c9ccd2]',
+                  removing && (s ? 'opacity-40' : 'ring-2 ring-red-500'),
                 )}
               >
+                {removing && !s && (
+                  <span className="absolute right-[calc(50%-4.5rem)] top-[-10px] flex h-7 w-7 items-center justify-center rounded-full bg-red-600 text-white shadow">
+                    <X size={16} />
+                  </span>
+                )}
                 <span className="text-3xl font-bold leading-none">{r.name.replace(/^xona\s*/i, '')}</span>
                 {s && (
                   <>
@@ -132,6 +146,22 @@ export function HallScreen({
             <span className="text-sm font-semibold">Xona qo‘shish</span>
           </button>
         </div>
+        <div className="flex justify-center">
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setRemoving((v) => !v);
+              setPicker(null);
+            }}
+            className={cn(
+              'flex h-32 w-32 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed text-sm font-semibold',
+              removing ? 'border-red-500 bg-red-50 text-red-600' : 'border-[#c3c7ce] text-ink-soft hover:border-red-400 hover:text-red-600',
+            )}
+          >
+            {removing ? <Check size={28} /> : <Trash2 size={26} />}
+            {removing ? 'Tayyor' : 'Xona o‘chirish'}
+          </button>
+        </div>
       </div>
       <NamePrompt
         open={adding}
@@ -156,7 +186,19 @@ export function HallScreen({
 
 // ===================== Saboy =====================
 
-export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderDto[]; loading: boolean; onOpen: (orderId: string) => void; onNew: (name: string) => void }) {
+export function SaboyScreen({
+  orders,
+  loading,
+  onOpen,
+  onNew,
+  onDelete,
+}: {
+  orders: OrderDto[];
+  loading: boolean;
+  onOpen: (orderId: string) => void;
+  onNew: (name: string) => void;
+  onDelete: (order: OrderDto) => void;
+}) {
   const [naming, setNaming] = useState(false);
   const list = orders
     .filter((o) => o.type === 'DELIVERY' && o.status !== 'CANCELLED' && (isToday(o.createdAt) || o.outstandingAmount > 0))
@@ -187,7 +229,22 @@ export function SaboyScreen({ orders, loading, onOpen, onNew }: { orders: OrderD
                 <p className="truncate text-xl font-bold">{o.delivery?.customerName && o.delivery.customerName !== 'Saboy' ? o.delivery.customerName : 'Saboy'}</p>
                 <p className="text-xs text-ink-faint">#{o.orderNumber}</p>
               </div>
-              <Badge tone={o.outstandingAmount > 0 ? 'amber' : 'green'}>{o.outstandingAmount > 0 ? 'To‘lanmagan' : 'To‘langan'}</Badge>
+              <div className="flex items-center gap-1.5">
+                <Badge tone={o.outstandingAmount > 0 ? 'amber' : 'green'}>{o.outstandingAmount > 0 ? 'To‘lanmagan' : 'To‘langan'}</Badge>
+                {o.paidAmount === 0 && o.status !== 'COMPLETED' && (
+                  <span
+                    role="button"
+                    title="O‘chirish"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (window.confirm(`«${o.delivery?.customerName ?? 'Saboy'}» o‘chirilsinmi?`)) onDelete(o);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-faint hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 size={17} />
+                  </span>
+                )}
+              </div>
             </div>
             <div>
               <p className="text-xl font-bold">{formatUzs(o.totalAmount)}</p>

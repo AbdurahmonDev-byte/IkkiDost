@@ -72,14 +72,14 @@ async function main() {
   await upsertProduct('Сазан', catTaomlar.id, 'KG', 70_000);
   await upsertProduct('Табака', catTaomlar.id, 'PIECE', 70_000);
   // Salat va qo‘shimchalar
-  await upsertProduct('Шўр карам', catSalat.id, 'PORTION', 5_000);
-  await upsertProduct('Ёғли карам', catSalat.id, 'PORTION', 5_000);
-  await upsertProduct('Сузма', catSalat.id, 'PORTION', 5_000);
+  await upsertProduct('Шўр карам', catSalat.id, 'KG', 5_000);
+  await upsertProduct('Ёғли карам', catSalat.id, 'KG', 5_000);
+  await upsertProduct('Сузма', catSalat.id, 'KG', 5_000);
   // Non
   await upsertProduct('Нон', catNon.id, 'PIECE', 4_000);
   await upsertProduct('Нон яримта', catNon.id, 'PIECE', 2_000);
   // Ichimliklar
-  await upsertProduct('Чой', catIchimlik.id, 'PORTION', 3_000);
+  await upsertProduct('Чой', catIchimlik.id, 'PIECE', 3_000);
   await upsertProduct('Pepsi 1L', catIchimlik.id, 'LITER', 12_000);
   await upsertProduct('Fanta 1L', catIchimlik.id, 'LITER', 12_000);
   await upsertProduct('Cola 1L', catIchimlik.id, 'LITER', 12_000);

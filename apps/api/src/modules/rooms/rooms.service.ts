@@ -56,6 +56,12 @@ export class RoomsService {
 
   async create(input: CreateRoomInput, actor: { id: string; fullName: string }): Promise<RoomDto> {
     const existing = await this.prisma.room.findUnique({ where: { name: input.name } });
+    if (existing && !existing.isActive) {
+      // A removed room with the same name comes back instead of a duplicate.
+      const revived = await this.prisma.room.update({ where: { id: existing.id }, data: { isActive: true } });
+      await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_UPDATED', entity: 'Room', entityId: existing.id, details: { isActive: true } });
+      return toRoomDto(this.prisma, revived);
+    }
     if (existing) throw new ConflictException('Bu nomli xona allaqachon mavjud');
     const room = await this.prisma.room.create({ data: { name: input.name } });
     await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_CREATED', entity: 'Room', entityId: room.id, details: { name: room.name } });
@@ -68,6 +74,10 @@ export class RoomsService {
     if (input.name && input.name !== room.name) {
       const taken = await this.prisma.room.findUnique({ where: { name: input.name } });
       if (taken) throw new ConflictException('Bu nomli xona allaqachon mavjud');
+    }
+    if (input.isActive === false) {
+      const open = await this.prisma.roomSession.findFirst({ where: { roomId: id, status: 'OPEN' } });
+      if (open) throw new BadRequestException('Xonada ochiq hisob bor — avval yoping');
     }
     const updated = await this.prisma.room.update({ where: { id }, data: { name: input.name ?? undefined, isActive: input.isActive ?? undefined } });
     await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_UPDATED', entity: 'Room', entityId: id, details: { changes: input } });
