@@ -187,6 +187,18 @@ describe('Telegram identity and customer registration', () => {
   });
 });
 
+describe('Rooms per filial', () => {
+  it('allows the same room name in different filials but not twice in one', async () => {
+    const a = await req(ctx, 'POST', '/rooms', { name: '77', zone: 'Xonalar' }, ctx.tokens.cashier);
+    expect(a.status).toBe(201);
+    const b = await req(ctx, 'POST', '/rooms', { name: '77', zone: 'Tashqari' }, ctx.tokens.cashier);
+    expect(b.status).toBe(201);
+    expect(b.body.zone).toBe('Tashqari');
+    const dup = await req(ctx, 'POST', '/rooms', { name: '77', zone: 'Tashqari' }, ctx.tokens.cashier);
+    expect(dup.status).toBe(409);
+  });
+});
+
 describe('Till fixes a mistaken line', () => {
   it('removes one line and recomputes totals; removing the last line cancels the order', async () => {
     const res = await req(ctx, 'POST', '/orders', { type: 'DELIVERY', numberOfPeople: 0, items: [{ productId: productChoy.id, quantity: '2' }, { productId: productNon.id, quantity: '1' }] }, ctx.tokens.cashier);

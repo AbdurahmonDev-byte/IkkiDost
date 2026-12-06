@@ -93,13 +93,16 @@ model Customer {
 
 model Room {
   id        String        @id @default(uuid())
-  name      String        @unique
+  name      String
   /// Hall / area the room belongs to ("filial" on the till): e.g. Xonalar, Tashqari, Bog‘ ichi.
   zone      String        @default("Xonalar")
   isActive  Boolean       @default(true)
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
   sessions  RoomSession[]
+
+  /// The same room name may exist in different filials (e.g. «1» in Xonalar and in Tashqari).
+  @@unique([zone, name])
 }
 
 enum RoomSessionStatus {

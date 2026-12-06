@@ -457,3 +457,9 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
   as «Xizmatlar»), Chek printeri, Sinxronizatsiya.
 - **Telegram bot retired:** deploy removes the `ikki-dost-bot` container.
 - API tests 57/57; flows verified in headless Chrome against the local API.
+
+## Room names per filial (2026-12-06, cashier 0.7.4)
+- Migration `20261206120000_room_name_per_zone`: unique (zone, name) instead of a
+  global unique name — «1» may exist in Xonalar and in Tashqari. The till suggests
+  the next number within the current filial and shows «Filial · Xona» in the ticket.
+- API tests 58/58.

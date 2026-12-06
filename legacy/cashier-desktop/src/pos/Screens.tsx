@@ -71,7 +71,10 @@ export function HallScreen({
   const [removing, setRemoving] = useState(false);
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
-  const nextName = String(rooms.reduce((m, r) => Math.max(m, Number(r.name.replace(/\D/g, '')) || 0), 0) + 1);
+  // Next number within this filial (names only need to be unique per filial).
+  const nextName = String(
+    rooms.filter((r) => (r.zone || 'Xonalar') === zone).reduce((m, r) => Math.max(m, Number(r.name.replace(/\D/g, '')) || 0), 0) + 1,
+  );
   // Rooms of the chosen filial in natural number order (1, 2, … 10, 11).
   const active = rooms
     .filter((r) => r.isActive && (r.zone || 'Xonalar') === zone)

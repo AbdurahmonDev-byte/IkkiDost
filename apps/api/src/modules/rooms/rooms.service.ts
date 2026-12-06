@@ -56,15 +56,16 @@ export class RoomsService {
   }
 
   async create(input: CreateRoomInput, actor: { id: string; fullName: string }): Promise<RoomDto> {
-    const existing = await this.prisma.room.findUnique({ where: { name: input.name } });
+    const zone = input.zone ?? 'Xonalar';
+    const existing = await this.prisma.room.findUnique({ where: { zone_name: { zone, name: input.name } } });
     if (existing && !existing.isActive) {
       // A removed room with the same name comes back instead of a duplicate.
-      const revived = await this.prisma.room.update({ where: { id: existing.id }, data: { isActive: true, zone: input.zone ?? existing.zone } });
+      const revived = await this.prisma.room.update({ where: { id: existing.id }, data: { isActive: true } });
       await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_UPDATED', entity: 'Room', entityId: existing.id, details: { isActive: true } });
       return toRoomDto(this.prisma, revived);
     }
-    if (existing) throw new ConflictException('Bu nomli xona allaqachon mavjud');
-    const room = await this.prisma.room.create({ data: { name: input.name, zone: input.zone ?? 'Xonalar' } });
+    if (existing) throw new ConflictException(`«${zone}» filialida bu nomli xona allaqachon bor`);
+    const room = await this.prisma.room.create({ data: { name: input.name, zone } });
     await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_CREATED', entity: 'Room', entityId: room.id, details: { name: room.name } });
     return toRoomDto(this.prisma, room);
   }
@@ -72,9 +73,11 @@ export class RoomsService {
   async update(id: string, input: UpdateRoomInput, actor: { id: string; fullName: string }): Promise<RoomDto> {
     const room = await this.prisma.room.findUnique({ where: { id } });
     if (!room) throw new NotFoundException('Xona topilmadi');
-    if (input.name && input.name !== room.name) {
-      const taken = await this.prisma.room.findUnique({ where: { name: input.name } });
-      if (taken) throw new ConflictException('Bu nomli xona allaqachon mavjud');
+    const nextName = input.name ?? room.name;
+    const nextZone = input.zone ?? room.zone;
+    if (nextName !== room.name || nextZone !== room.zone) {
+      const taken = await this.prisma.room.findUnique({ where: { zone_name: { zone: nextZone, name: nextName } } });
+      if (taken && taken.id !== room.id) throw new ConflictException(`«${nextZone}» filialida bu nomli xona allaqachon bor`);
     }
     if (input.isActive === false) {
       const open = await this.prisma.roomSession.findFirst({ where: { roomId: id, status: 'OPEN' } });

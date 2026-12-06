@@ -47,7 +47,7 @@ async function main() {
 
   // ===== Rooms =====
   for (const name of ['Xona 1', 'Xona 2', 'Xona 3']) {
-    await prisma.room.upsert({ where: { name }, create: { name }, update: {} });
+    await prisma.room.upsert({ where: { zone_name: { zone: 'Xonalar', name } }, create: { name }, update: {} });
   }
   console.log('[seed] Rooms ready');
 

@@ -326,7 +326,11 @@ export function OrderScreen({
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const saboyName = saboy?.delivery?.customerName && saboy.delivery.customerName !== 'Saboy' ? saboy.delivery.customerName : '';
   const title = isRoom
-    ? room?.name ?? 'Xona'
+    ? room
+      ? room.zone && room.zone !== 'Xonalar'
+        ? `${room.zone} · ${room.name}`
+        : room.name
+      : 'Xona'
     : saboy
       ? `${saboyName || 'Saboy'} · #${saboy.orderNumber}`
       : target.kind === 'saboy' && target.name
