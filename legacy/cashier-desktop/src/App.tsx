@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Banknote, BarChart3, ChevronDown, History, Loader2, Menu, Plus, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { PrinterSettingsModal } from './pos/PrinterSettings';
@@ -116,7 +116,16 @@ function Pos() {
   }, []);
 
   const refetchAll = useCallback(() => void qc.invalidateQueries(), [qc]);
-  const { connected } = useRealtime(refetchAll);
+  // Speed: realtime events only refresh bills and rooms, at most twice a second.
+  const rtTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onRealtime = useCallback(() => {
+    if (rtTimer.current) return;
+    rtTimer.current = setTimeout(() => {
+      rtTimer.current = null;
+      for (const key of ['rooms', 'orders', 'session', 'order']) void qc.invalidateQueries({ queryKey: [key] });
+    }, 500);
+  }, [qc]);
+  const { connected } = useRealtime(onRealtime);
   useEffect(() => {
     window.addEventListener(TOKENS_REFRESHED, refetchAll);
     return () => window.removeEventListener(TOKENS_REFRESHED, refetchAll);
@@ -130,8 +139,9 @@ function Pos() {
   const dayStart = startOfDay(now);
 
   const roomsQuery = useQuery({ queryKey: ['rooms'], queryFn: () => api.rooms(), refetchInterval: 15_000 });
-  const ordersQuery = useQuery({ queryKey: ['orders'], queryFn: () => api.orders(), refetchInterval: 15_000 });
-  const methodsQuery = useQuery({ queryKey: ['payment-methods'], queryFn: () => api.paymentMethods() });
+  // Only saboy orders are needed here (lighter than every order).
+  const ordersQuery = useQuery({ queryKey: ['orders'], queryFn: () => api.orders({ type: 'DELIVERY' }), refetchInterval: 30_000 });
+  const methodsQuery = useQuery({ queryKey: ['payment-methods'], queryFn: () => api.paymentMethods(), staleTime: 10 * 60_000 });
   const paymentsQuery = useQuery({
     queryKey: ['payments-today', dayStart],
     queryFn: () => api.payments({ from: dayStart }),

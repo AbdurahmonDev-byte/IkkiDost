@@ -138,7 +138,7 @@ export async function printDayReport(notify: (m: string) => void) {
 
 /** «Sotish tarixi»: today's finished and open bills with a reprint button. */
 export function HistoryScreen({ onBack }: { onBack: () => void }) {
-  const ordersQuery = useQuery({ queryKey: ['orders'], queryFn: () => api.orders() });
+  const ordersQuery = useQuery({ queryKey: ['orders-history'], queryFn: () => api.orders() });
   const today = new Date().toDateString();
   const list = (ordersQuery.data ?? [])
     .filter((o) => new Date(o.createdAt).toDateString() === today && o.status !== 'CANCELLED')
@@ -301,12 +301,14 @@ function ProductForm({
 }) {
   const [name, setName] = useState(product?.name ?? '');
   const [price, setPrice] = useState(product ? String(product.price) : '');
+  const [cost, setCost] = useState(product?.costPrice ? String(product.costPrice) : '');
   const [unit, setUnit] = useState<MeasurementUnit>(product?.unit && product.unit !== 'PORTION' ? product.unit : 'KG');
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? defaultCategoryId);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const priceN = Number(price.replace(/\D/g, ''));
+  const costN = Number(cost.replace(/\D/g, '')) || 0;
   const valid = name.trim().length > 0 && priceN > 0 && !!categoryId;
 
   const save = async () => {
@@ -314,8 +316,8 @@ function ProductForm({
     setBusy(true);
     try {
       const saved = product
-        ? await api.updateProduct(product.id, { name: name.trim(), price: priceN, unit, categoryId })
-        : await api.createProduct({ name: name.trim(), price: priceN, unit, categoryId, costPrice: 0 });
+        ? await api.updateProduct(product.id, { name: name.trim(), price: priceN, costPrice: costN, unit, categoryId })
+        : await api.createProduct({ name: name.trim(), price: priceN, costPrice: costN, unit, categoryId });
       if (photo) {
         const fd = new FormData();
         fd.append('image', photo);
@@ -323,7 +325,7 @@ function ProductForm({
       }
       onSaved(product ? `Saqlandi: ${saved.name}` : `Qo‘shildi: ${saved.name}`);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Saqlab bo‘lmadi');
+      window.alert(`Saqlab bo‘lmadi: ${e instanceof Error ? e.message : e}`);
     } finally {
       setBusy(false);
     }
@@ -355,9 +357,14 @@ function ProductForm({
           <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} className="h-12" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Narxi (so‘m)">
+          <Field label="Sotish narxi (so‘m)">
             <Input inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d ]/g, ''))} className="h-12 text-lg font-bold" />
           </Field>
+          <Field label="Tannarx / sof narx (so‘m)" hint={priceN > 0 && costN > 0 ? `Foyda: ${formatUzs(priceN - costN)}` : 'Foydani hisoblash uchun'}>
+            <Input inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value.replace(/[^\d ]/g, ''))} className="h-12 text-lg" />
+          </Field>
+        </div>
+        <div className="grid grid-cols-1 gap-3">
           <Field label="Kategoriya">
             <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="h-12">
               {categories.map((c) => (

@@ -51,9 +51,9 @@ export function OrderScreen({
   const saboyId = target.kind === 'saboy' ? target.orderId : null;
 
   // ---------- catalogue ----------
-  const productsQuery = useQuery({ queryKey: ['products'], queryFn: () => api.products() });
-  const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
-  const feeQuery = useQuery({ queryKey: ['service-fee'], queryFn: () => api.serviceFeeConfig() });
+  const productsQuery = useQuery({ queryKey: ['products'], queryFn: () => api.products(), staleTime: 5 * 60_000 });
+  const categoriesQuery = useQuery({ queryKey: ['categories'], queryFn: () => api.categories(), staleTime: 5 * 60_000 });
+  const feeQuery = useQuery({ queryKey: ['service-fee'], queryFn: () => api.serviceFeeConfig(), staleTime: 10 * 60_000 });
   const products = useMemo(() => (productsQuery.data ?? []).filter((p) => p.status === 'ACTIVE'), [productsQuery.data]);
   const categories = useMemo(
     () => (categoriesQuery.data ?? []).filter((c) => products.some((p) => p.categoryId === c.id)),
