@@ -730,11 +730,11 @@ export function OrderScreen({
         <div className="grid max-h-[60vh] grid-cols-4 gap-2 overflow-y-auto">
           {rooms
             .filter((r) => r.isActive && !r.activeSession && r.id !== (target.kind === 'room' ? target.roomId : ''))
-            .sort((a, b) => a.zone.localeCompare(b.zone) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+            .sort((a, b) => (a.zone ?? '').localeCompare(b.zone ?? '') || a.name.localeCompare(b.name, undefined, { numeric: true }))
             .map((r) => (
               <button key={r.id} onClick={() => moveTo(r.id)} className="flex h-16 flex-col items-center justify-center rounded-lg bg-[#d5d7dc] font-bold hover:bg-primary hover:text-white">
                 <span className="text-lg">{r.name}</span>
-                <span className="text-[10px] font-normal opacity-70">{r.zone}</span>
+                <span className="text-[10px] font-normal opacity-70">{r.zone ?? ''}</span>
               </button>
             ))}
         </div>
