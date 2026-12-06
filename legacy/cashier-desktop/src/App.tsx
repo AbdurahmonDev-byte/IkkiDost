@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banknote, ChevronDown, Loader2, Menu, Plus, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { Banknote, BarChart3, ChevronDown, History, Loader2, Menu, Plus, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { PrinterSettingsModal } from './pos/PrinterSettings';
 import { ExpenseModal, FunctionsModal, HistoryScreen, MenuScreen, printDayReport } from './pos/Functions';
 import type { PaymentDto } from '@ikki-dost/shared-types';
@@ -201,6 +201,25 @@ function Pos() {
             </div>
           )}
         </div>
+
+        <button
+          onClick={() => setScreen({ kind: 'today' })}
+          className={cn(
+            'flex h-11 items-center gap-2 rounded-lg px-4 text-base font-bold tracking-wide',
+            screen.kind === 'today' ? 'bg-[#243b31] text-white' : 'hover:bg-paper',
+          )}
+        >
+          <BarChart3 size={18} /> HISOBOT
+        </button>
+        <button
+          onClick={() => setScreen({ kind: 'history' })}
+          className={cn(
+            'flex h-11 items-center gap-2 rounded-lg px-4 text-base font-bold tracking-wide',
+            screen.kind === 'history' ? 'bg-[#243b31] text-white' : 'hover:bg-paper',
+          )}
+        >
+          <History size={18} /> TARIX
+        </button>
 
         <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-white"><Banknote size={18} /></div>
