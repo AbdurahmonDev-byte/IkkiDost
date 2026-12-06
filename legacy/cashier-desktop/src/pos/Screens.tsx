@@ -8,7 +8,7 @@ import { deliveryStatusLabel, elapsed, formatTime, formatUzs, isToday } from '..
 import { Badge, Button, Field, Input, Modal, Spinner, Textarea, cn } from '../ui';
 
 /** Small modal asking for a name (keyboard on the till PC). */
-function NamePrompt({
+export function NamePrompt({
   open,
   title,
   label,
@@ -52,12 +52,14 @@ function NamePrompt({
 // ===================== Xonalar =====================
 
 export function HallScreen({
+  zone,
   rooms,
   loading,
   onOpen,
   onAddRoom,
   onRemoveRoom,
 }: {
+  zone: string;
   rooms: RoomDto[];
   loading: boolean;
   /** `people` is set when a free room is opened with a chosen guest count. */
@@ -70,7 +72,16 @@ export function HallScreen({
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const nextName = String(rooms.reduce((m, r) => Math.max(m, Number(r.name.replace(/\D/g, '')) || 0), 0) + 1);
-  const active = rooms.filter((r) => r.isActive);
+  // Rooms of the chosen filial in natural number order (1, 2, … 10, 11).
+  const active = rooms
+    .filter((r) => r.isActive && (r.zone || 'Xonalar') === zone)
+    .sort((a, b) => {
+      const na = Number(a.name.match(/\d+/)?.[0] ?? NaN);
+      const nb = Number(b.name.match(/\d+/)?.[0] ?? NaN);
+      if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb;
+      if (Number.isNaN(na) !== Number.isNaN(nb)) return Number.isNaN(na) ? 1 : -1;
+      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    });
   if (loading) return <Center><Spinner /></Center>;
   return (
     <div className="h-full overflow-y-auto bg-white p-6" onClick={() => setPicker(null)}>

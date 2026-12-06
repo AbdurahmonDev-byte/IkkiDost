@@ -7,7 +7,8 @@
 #   2. keeps a copy of the current code for rollback (~/ikki-dost.prev),
 #   3. downloads the commit from GitHub and syncs it in (.env, uploads and
 #      bot sessions are never touched),
-#   4. rebuilds api + bot only (db and other projects on the server are left alone),
+#   4. rebuilds the api only and stops the Telegram bot (no longer used); db and
+#      other projects on the server are left alone,
 #   5. checks /api/health and rolls back automatically if it fails.
 set -euo pipefail
 
@@ -52,8 +53,9 @@ rsync -a --delete "${EXCLUDES[@]}" --exclude 'env.keep' "$TMP/" "$APP/"
 cmp -s "$TMP/env.keep" "$APP/$ENV_FILE" || { echo "❌ .env o‘zgarib qoldi"; exit 1; }
 grep -q '^CASHIER_KIOSK=' "$APP/$ENV_FILE" || printf '\nCASHIER_KIOSK=on\n' >> "$APP/$ENV_FILE"
 
-echo "▶ 4/5 api va botni qayta yig‘ish"
-dc --profile bot up -d --build api bot
+echo "▶ 4/5 api ni qayta yig‘ish (Telegram bot ishlatilmaydi — to‘xtatiladi)"
+docker rm -f ikki-dost-bot >/dev/null 2>&1 || true
+dc up -d --build api
 
 echo "▶ 5/5 Tekshiruv"
 if wait_healthy; then
@@ -68,7 +70,7 @@ fi
 echo "❌ Yangi versiya ishga tushmadi — oldingi kodga qaytarilmoqda"
 docker logs --tail 60 ikki-dost-api || true
 rsync -a --delete "${EXCLUDES[@]}" "$PREV/" "$APP/"
-dc --profile bot up -d --build api bot
+dc up -d --build api
 if wait_healthy; then
   echo "↩️  Oldingi versiya tiklandi. Baza zaxirasi: $DUMP"
 else

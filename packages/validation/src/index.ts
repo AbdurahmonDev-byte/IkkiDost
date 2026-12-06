@@ -114,9 +114,9 @@ export const updateEmployeeSchema = createEmployeeSchema.partial().omit({ passwo
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>;
 
 // ===== Rooms =====
-export const createRoomSchema = z.object({ name: z.string().min(1).max(64) });
+export const createRoomSchema = z.object({ name: z.string().trim().min(1).max(64), zone: z.string().trim().min(1).max(40).optional() });
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
-export const updateRoomSchema = z.object({ name: z.string().min(1).max(64).optional(), isActive: z.boolean().optional() });
+export const updateRoomSchema = z.object({ name: z.string().trim().min(1).max(64).optional(), zone: z.string().trim().min(1).max(40).optional(), isActive: z.boolean().optional() });
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
 
 // ===== Categories =====
@@ -203,6 +203,14 @@ export const updateOrderItemSchema = z.object({
 export type UpdateOrderItemInput = z.infer<typeof updateOrderItemSchema>;
 
 /** The till cancels in one tap, so the reason is optional. */
+/** Till ⋯ menu: change guests, drop the service fee, or move the bill to another room. */
+export const updateOrderMetaSchema = z.object({
+  numberOfPeople: z.number().int().min(0).max(500).optional(),
+  removeServiceFee: z.boolean().optional(),
+  roomId: z.string().min(1).optional(),
+});
+export type UpdateOrderMetaInput = z.infer<typeof updateOrderMetaSchema>;
+
 export const cancelOrderSchema = z.object({ reason: z.string().trim().max(500).optional().default('Bekor qilindi') });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 

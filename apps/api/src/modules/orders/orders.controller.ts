@@ -7,6 +7,8 @@ import {
   createOrderSchema,
   itemStatusSchema,
   updateOrderItemSchema,
+  updateOrderMetaSchema,
+  type UpdateOrderMetaInput,
   type AddOrderItemsInput,
   type CancelOrderInput,
   type CreateOrderInput,
@@ -67,6 +69,13 @@ export class OrdersController {
   @UsePipes(new ZodValidationPipe(updateOrderItemSchema))
   updateItem(@Param('id') id: string, @Param('itemId') itemId: string, @Body() input: UpdateOrderItemInput, @CurrentUser() actor: RequestUser): Promise<OrderDto> {
     return this.orders.updateItem(id, itemId, input, actor);
+  }
+
+  @Patch(':id/meta')
+  @Roles('OWNER', 'WAITER', 'CASHIER')
+  @UsePipes(new ZodValidationPipe(updateOrderMetaSchema))
+  updateMeta(@Param('id') id: string, @Body() input: UpdateOrderMetaInput, @CurrentUser() actor: RequestUser): Promise<OrderDto> {
+    return this.orders.updateMeta(id, input, actor);
   }
 
   @Delete(':id/items/:itemId')

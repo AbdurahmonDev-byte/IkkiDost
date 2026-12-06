@@ -35,6 +35,7 @@ async function toRoomDto(prisma: PrismaService, room: Room): Promise<RoomDto> {
   return {
     id: room.id,
     name: room.name,
+    zone: room.zone,
     isActive: room.isActive,
     activeSession: active ? sessionSummary(active) : null,
     createdAt: room.createdAt.toISOString(),
@@ -58,12 +59,12 @@ export class RoomsService {
     const existing = await this.prisma.room.findUnique({ where: { name: input.name } });
     if (existing && !existing.isActive) {
       // A removed room with the same name comes back instead of a duplicate.
-      const revived = await this.prisma.room.update({ where: { id: existing.id }, data: { isActive: true } });
+      const revived = await this.prisma.room.update({ where: { id: existing.id }, data: { isActive: true, zone: input.zone ?? existing.zone } });
       await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_UPDATED', entity: 'Room', entityId: existing.id, details: { isActive: true } });
       return toRoomDto(this.prisma, revived);
     }
     if (existing) throw new ConflictException('Bu nomli xona allaqachon mavjud');
-    const room = await this.prisma.room.create({ data: { name: input.name } });
+    const room = await this.prisma.room.create({ data: { name: input.name, zone: input.zone ?? 'Xonalar' } });
     await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_CREATED', entity: 'Room', entityId: room.id, details: { name: room.name } });
     return toRoomDto(this.prisma, room);
   }
@@ -79,7 +80,7 @@ export class RoomsService {
       const open = await this.prisma.roomSession.findFirst({ where: { roomId: id, status: 'OPEN' } });
       if (open) throw new BadRequestException('Xonada ochiq hisob bor — avval yoping');
     }
-    const updated = await this.prisma.room.update({ where: { id }, data: { name: input.name ?? undefined, isActive: input.isActive ?? undefined } });
+    const updated = await this.prisma.room.update({ where: { id }, data: { name: input.name ?? undefined, zone: input.zone ?? undefined, isActive: input.isActive ?? undefined } });
     await this.audit.log({ actorId: actor.id, actorName: actor.fullName, action: 'ROOM_UPDATED', entity: 'Room', entityId: id, details: { changes: input } });
     return toRoomDto(this.prisma, updated);
   }

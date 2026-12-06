@@ -440,3 +440,20 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
 - Note: line delete (`DELETE /orders/:id/items/:itemId`, 0.5.0) needs this API on the
   server — it reaches production when `main` is pushed (auto-deploy).
 - API tests 57/57; flows verified in headless Chrome against the local API.
+
+## Cashier 0.7.0 — till-style operations (2026-12-06)
+- **Filial (zones):** `Room.zone` (migration `20261206100000_room_zone`, default
+  «Xonalar»). Top-left dropdown lists filials with busy counts plus «SABOYLAR»;
+  «Filial qo‘shish»; new rooms go into the current filial. Rooms sort 1, 2, … 10.
+- **Ordering:** «Asosiy / Kategoriyalar» on the right; categories as photo tiles.
+  Tapped food appears instantly (pending row) and the screen updates from each API
+  answer; one light refetch when idle. «C» only clears the typed number.
+- **⋯ menu:** Chekni o‘chirish, Chekni tozalash, Mehmonlar sonini o‘zgartirish,
+  Stolni o‘zgartirish (move bill to a free room), Xizmat to‘lovini olib tashlash,
+  Xonani yopish. API `PATCH /orders/:id/meta` {numberOfPeople, removeServiceFee, roomId}.
+- **☰ Funksiyalar:** Kunni yopish (day report on the receipt printer), Smenadagi
+  daromad, Summa chiqarish (expense), Sotish tarixi (reprint), Ovqatlar va
+  kategoriyalar (add/edit food, price, kg/dona/litr, photo, hide; add categories such
+  as «Xizmatlar»), Chek printeri, Sinxronizatsiya.
+- **Telegram bot retired:** deploy removes the `ikki-dost-bot` container.
+- API tests 57/57; flows verified in headless Chrome against the local API.

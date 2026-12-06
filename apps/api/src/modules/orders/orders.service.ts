@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { computeServiceFee } from '@ikki-dost/utils';
 import { RtEvent, type OrderDto } from '@ikki-dost/shared-types';
-import type { AddOrderItemsInput, CancelOrderInput, CreateOrderInput, ItemStatusInput, UpdateOrderItemInput } from '@ikki-dost/validation';
+import type { AddOrderItemsInput, CancelOrderInput, CreateOrderInput, ItemStatusInput, UpdateOrderItemInput, UpdateOrderMetaInput } from '@ikki-dost/validation';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RoomsService } from '../rooms/rooms.service';
@@ -283,6 +283,57 @@ export class OrdersService {
       }
       await recomputeOrderTotals(tx, orderId);
       if (order.roomSessionId) await recomputeSessionTotals(tx, order.roomSessionId);
+      return loadOrder(tx, orderId);
+    });
+    this.rt.emitToRoles(['OWNER', 'CASHIER', 'WAITER'], RtEvent.ORDER_UPDATED, dto);
+    return dto;
+  }
+
+  /** Till ⋯ menu: guests count (re-snapshots the fee), drop the fee, or move the bill to another room. */
+  async updateMeta(orderId: string, input: UpdateOrderMetaInput, actor: { id: string; fullName: string; role: string }): Promise<OrderDto> {
+    const dto = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId } });
+      if (!order) throw new NotFoundException('Buyurtma topilmadi');
+      if (order.status === 'COMPLETED' || order.status === 'CANCELLED') throw new BadRequestException('Yakunlangan buyurtmani o‘zgartirib bo‘lmaydi');
+      const notes: string[] = [];
+      if (input.numberOfPeople !== undefined || input.removeServiceFee) {
+        const people = input.numberOfPeople ?? order.numberOfPeople;
+        const fee = input.removeServiceFee
+          ? { amount: 0, perPerson: 0, method: order.serviceFeeMethod }
+          : computeServiceFee(await this.getFeeConfig(tx), order.type, people);
+        await tx.order.update({
+          where: { id: orderId },
+          data: { numberOfPeople: people, serviceFeeAmount: fee.amount, serviceFeePerPerson: fee.perPerson },
+        });
+        notes.push(input.removeServiceFee ? 'Xizmat to‘lovi olib tashlandi' : `Mehmonlar: ${people}`);
+      }
+      const oldSessionId = order.roomSessionId;
+      if (input.roomId && input.roomId !== order.roomId) {
+        if (order.type !== 'DINE_IN') throw new BadRequestException('Faqat xona buyurtmasini ko‘chirish mumkin');
+        if (order.paidAmount > 0) throw new BadRequestException('To‘lov qilingan buyurtmani ko‘chirib bo‘lmaydi');
+        if (oldSessionId) {
+          const sessionPays = await tx.payment.count({ where: { roomSessionId: oldSessionId, reversedAt: null } });
+          if (sessionPays > 0) throw new BadRequestException('Xonada to‘lov bor — ko‘chirib bo‘lmaydi');
+        }
+        const target = await this.rooms.getOrCreateOpenSession(input.roomId, tx);
+        await tx.order.update({ where: { id: orderId }, data: { roomId: input.roomId, roomSessionId: target.id } });
+        await recomputeSessionTotals(tx, target.id);
+        notes.push('Boshqa xonaga ko‘chirildi');
+      }
+      await recomputeOrderTotals(tx, orderId);
+      if (oldSessionId) {
+        await recomputeSessionTotals(tx, oldSessionId);
+        if (input.roomId) {
+          // Close the old room when nothing is left on it.
+          const left = await tx.order.count({ where: { roomSessionId: oldSessionId, status: { not: 'CANCELLED' } } });
+          if (left === 0) await tx.roomSession.update({ where: { id: oldSessionId }, data: { status: 'CLOSED', closedAt: new Date() } });
+        }
+      }
+      const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+      if (fresh.roomSessionId && fresh.roomSessionId !== oldSessionId) await recomputeSessionTotals(tx, fresh.roomSessionId);
+      await tx.orderStatusHistory.create({
+        data: { orderId, fromStatus: order.status, toStatus: order.status, actorId: actor.id, note: notes.join('; ') || 'O‘zgartirildi' },
+      });
       return loadOrder(tx, orderId);
     });
     this.rt.emitToRoles(['OWNER', 'CASHIER', 'WAITER'], RtEvent.ORDER_UPDATED, dto);

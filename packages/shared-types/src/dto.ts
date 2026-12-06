@@ -66,6 +66,8 @@ export interface CustomerDto {
 export interface RoomDto {
   id: string;
   name: string;
+  /** Area on the till (Xonalar, Tashqari, Bog‘ ichi …). */
+  zone: string;
   isActive: boolean;
   activeSession: RoomSessionSummaryDto | null;
   createdAt: string;

@@ -1,16 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banknote, BarChart3, DoorOpen, Loader2, Phone, Printer, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { Banknote, ChevronDown, Loader2, Menu, Plus, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { PrinterSettingsModal } from './pos/PrinterSettings';
+import { ExpenseModal, FunctionsModal, HistoryScreen, MenuScreen, printDayReport } from './pos/Functions';
 import type { PaymentDto } from '@ikki-dost/shared-types';
 import { KIOSK_USERNAME, TOKENS_REFRESHED, api, kioskLogin, useAuth } from './lib/api';
 import { useRealtime } from './lib/realtime';
 import { formatLongDate, formatUzs } from './lib/format';
 import { OrderScreen, type OrderTarget } from './pos/OrderScreen';
-import { HallScreen, SaboyScreen, TodayScreen, todayTotals } from './pos/Screens';
+import { HallScreen, NamePrompt, SaboyScreen, TodayScreen, todayTotals } from './pos/Screens';
 import { Button, cn } from './ui';
 
-type Screen = { kind: 'hall' } | { kind: 'saboy' } | { kind: 'today' } | { kind: 'order'; target: OrderTarget; from: 'hall' | 'saboy' };
+type Screen =
+  | { kind: 'hall' }
+  | { kind: 'saboy' }
+  | { kind: 'today' }
+  | { kind: 'history' }
+  | { kind: 'menu' }
+  | { kind: 'order'; target: OrderTarget; from: 'hall' | 'saboy' };
+
+const ZONE_KEY = 'ikki-zone';
+const SABOY_ZONE = '__saboy__';
 
 /** No login screen: the terminal connects itself as the `kassa` account. */
 export default function App() {
@@ -80,6 +90,24 @@ function Pos() {
   const [screen, setScreen] = useState<Screen>({ kind: 'hall' });
   const [notice, setNotice] = useState<string | null>(null);
   const [printerOpen, setPrinterOpen] = useState(false);
+  const [functionsOpen, setFunctionsOpen] = useState(false);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [zoneMenu, setZoneMenu] = useState(false);
+  const [zone, setZoneState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ZONE_KEY) || 'Xonalar';
+    } catch {
+      return 'Xonalar';
+    }
+  });
+  const setZone = (z: string) => {
+    setZoneState(z);
+    try {
+      localStorage.setItem(ZONE_KEY, z);
+    } catch {
+      // per-session only
+    }
+  };
   const [now, setNow] = useState(() => new Date());
 
   const notify = useCallback((m: string) => {
@@ -125,15 +153,54 @@ function Pos() {
   const openSaboy = (ordersQuery.data ?? []).filter(
     (o) => o.type === 'DELIVERY' && o.status !== 'CANCELLED' && o.outstandingAmount > 0,
   ).length;
-  const section = screen.kind === 'order' ? screen.from : screen.kind;
+  const zones = Array.from(new Set(rooms.filter((r) => r.isActive).map((r) => r.zone || 'Xonalar'))).sort((a, b) =>
+    a === 'Xonalar' ? -1 : b === 'Xonalar' ? 1 : a.localeCompare(b),
+  );
+  if (!zones.includes('Xonalar')) zones.unshift('Xonalar');
+  const busyIn = (z: string) => rooms.filter((r) => r.isActive && (r.zone || 'Xonalar') === z && r.activeSession).length;
+  const isSaboyView = screen.kind === 'saboy' || (screen.kind === 'order' && screen.from === 'saboy');
+  const zoneLabel = isSaboyView ? 'SABOYLAR' : zone.toUpperCase();
+  const openZone = (z: string) => {
+    setZoneMenu(false);
+    if (z === SABOY_ZONE) return setScreen({ kind: 'saboy' });
+    setZone(z);
+    setScreen({ kind: 'hall' });
+  };
+  const [zonePrompt, setZonePrompt] = useState(false);
+  const addZone = () => {
+    setZoneMenu(false);
+    setZonePrompt(true);
+  };
   const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
   return (
     <div className="flex h-full flex-col">
       <header className="relative flex h-16 shrink-0 items-center gap-1 border-b border-line bg-white px-4">
-        <NavButton active={section === 'hall'} onClick={() => setScreen({ kind: 'hall' })} icon={<DoorOpen size={18} />} label="XONALAR" badge={busyRooms} />
-        <NavButton active={section === 'saboy'} onClick={() => setScreen({ kind: 'saboy' })} icon={<Phone size={18} />} label="SABOYLAR" badge={openSaboy} />
-        <NavButton active={section === 'today'} onClick={() => setScreen({ kind: 'today' })} icon={<BarChart3 size={18} />} label="KASSA" />
+        <div className="relative">
+          <button
+            onClick={() => setZoneMenu((v) => !v)}
+            className="flex h-11 items-center gap-2 rounded-lg px-4 text-base font-bold tracking-wide hover:bg-paper"
+          >
+            {zoneLabel} <ChevronDown size={18} />
+          </button>
+          {zoneMenu && (
+            <div className="absolute left-0 top-12 z-30 w-72 overflow-hidden rounded-lg bg-white shadow-xl ring-1 ring-line">
+              {zones.map((z) => (
+                <button key={z} onClick={() => openZone(z)} className={cn('flex h-14 w-full items-center justify-between border-b border-line/60 px-4 text-left hover:bg-paper', !isSaboyView && z === zone && 'bg-paper font-semibold')}>
+                  <span>{z}</span>
+                  {busyIn(z) > 0 && <span className="flex items-center gap-1.5 text-sm font-semibold">{busyIn(z)} <span className="h-2 w-2 rounded-full bg-emerald-500" /></span>}
+                </button>
+              ))}
+              <button onClick={() => openZone(SABOY_ZONE)} className={cn('flex h-14 w-full items-center justify-between border-b border-line/60 px-4 text-left hover:bg-paper', isSaboyView && 'bg-paper font-semibold')}>
+                <span>SABOYLAR</span>
+                {openSaboy > 0 && <span className="flex items-center gap-1.5 text-sm font-semibold">{openSaboy} <span className="h-2 w-2 rounded-full bg-emerald-500" /></span>}
+              </button>
+              <button onClick={addZone} className="flex h-12 w-full items-center gap-2 px-4 text-left text-sm text-primary hover:bg-paper">
+                <Plus size={16} /> Filial qo‘shish
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-white"><Banknote size={18} /></div>
@@ -142,9 +209,6 @@ function Pos() {
 
         <div className="ml-auto flex items-center gap-4">
           <span className="hidden text-sm font-semibold xl:inline" title="Bugun kassaga tushgan pul">{formatUzs(totals.cash + totals.card + totals.other)}</span>
-          <button onClick={() => setPrinterOpen(true)} className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-soft hover:bg-paper" title="Chek printeri">
-            <Printer size={19} />
-          </button>
           <button onClick={refetchAll} className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-soft hover:bg-paper" title="Yangilash">
             <RefreshCw size={19} />
           </button>
@@ -155,6 +219,9 @@ function Pos() {
             <p className="text-base font-bold">{time}</p>
             <p className="text-[11px] text-ink-faint">{formatLongDate(now)}</p>
           </div>
+          <button onClick={() => setFunctionsOpen(true)} className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-white hover:bg-primary-700" title="Funksiyalar">
+            <Menu size={22} />
+          </button>
         </div>
       </header>
 
@@ -163,6 +230,7 @@ function Pos() {
       <main className="min-h-0 flex-1">
         {screen.kind === 'hall' && (
           <HallScreen
+            zone={zone}
             rooms={rooms}
             loading={roomsQuery.isLoading}
             onOpen={(roomId, people) => setScreen({ kind: 'order', target: { kind: 'room', roomId, people }, from: 'hall' })}
@@ -177,7 +245,7 @@ function Pos() {
             }}
             onAddRoom={async (name) => {
               try {
-                await api.createRoom({ name });
+                await api.createRoom({ name, zone });
                 notify(`Xona qo‘shildi: ${name}`);
                 await qc.invalidateQueries({ queryKey: ['rooms'] });
               } catch (e) {
@@ -212,6 +280,8 @@ function Pos() {
             onReverse={(payment, reason) => reverseMutation.mutate({ payment, reason })}
           />
         )}
+        {screen.kind === 'history' && <HistoryScreen onBack={() => setScreen({ kind: 'hall' })} />}
+        {screen.kind === 'menu' && <MenuScreen onBack={() => setScreen({ kind: 'hall' })} notify={notify} />}
         {screen.kind === 'order' && (
           <OrderScreen
             target={screen.target}
@@ -224,6 +294,37 @@ function Pos() {
         )}
       </main>
       <PrinterSettingsModal open={printerOpen} onClose={() => setPrinterOpen(false)} notify={notify} />
+      <FunctionsModal
+        open={functionsOpen}
+        onClose={() => setFunctionsOpen(false)}
+        onAction={(a) => {
+          if (a === 'income') setScreen({ kind: 'today' });
+          else if (a === 'expense') setExpenseOpen(true);
+          else if (a === 'history') setScreen({ kind: 'history' });
+          else if (a === 'menu') setScreen({ kind: 'menu' });
+          else if (a === 'printer') setPrinterOpen(true);
+          else if (a === 'sync') {
+            refetchAll();
+            notify('Ma’lumotlar yangilandi');
+          } else if (a === 'close-day') {
+            if (window.confirm('Kun hisoboti chop etilsinmi?')) void printDayReport(notify);
+          }
+        }}
+      />
+      <ExpenseModal open={expenseOpen} onClose={() => setExpenseOpen(false)} notify={notify} />
+      <NamePrompt
+        open={zonePrompt}
+        title="Yangi filial"
+        label="Filial nomi (masalan: Tashqari, Bog‘ ichi)"
+        initial=""
+        onCancel={() => setZonePrompt(false)}
+        onSave={(name) => {
+          setZonePrompt(false);
+          setZone(name);
+          setScreen({ kind: 'hall' });
+          notify(`«${name}» filiali ochildi — xonalarini qo‘shing`);
+        }}
+      />
     </div>
   );
 }
