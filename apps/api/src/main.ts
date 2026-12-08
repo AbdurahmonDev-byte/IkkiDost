@@ -86,7 +86,8 @@ async function bootstrap() {
   SwaggerModule.setup(`${apiPrefix}/docs`, app, document);
 
   const port = Number(process.env.PORT || 3000);
-  await app.listen(port, '0.0.0.0');
+  // The desktop till runs the API on the same PC and binds it to 127.0.0.1 only.
+  await app.listen(port, process.env.HOST || '0.0.0.0');
   logger.log(`API ready: http://localhost:${port}/${apiPrefix} (docs: /${apiPrefix}/docs)`);
 }
 

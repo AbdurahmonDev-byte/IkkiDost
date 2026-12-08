@@ -1,6 +1,6 @@
 [package]
 name = "ikki-dost-cashier"
-version = "0.7.4"
+version = "0.8.0"
 description = "Ikki Do'st cashier desktop"
 authors = ["Ikki Do'st"]
 edition = "2021"

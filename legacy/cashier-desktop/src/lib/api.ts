@@ -3,7 +3,8 @@ import type { AuthUser } from '@ikki-dost/shared-types';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+/** Offline till: the API runs on this computer (started by the desktop app). */
+export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:37123/api';
 /** Optional shared key embedded at build time (GitHub secret CASHIER_KIOSK_KEY). */
 const KIOSK_KEY: string = import.meta.env.VITE_KIOSK_KEY || '';
 export const TOKENS_REFRESHED = 'ikki:tokens-refreshed';

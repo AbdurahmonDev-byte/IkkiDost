@@ -280,3 +280,8 @@
 - **Context:** Staff found the system too elaborate. The kitchen is told orders verbally; the software is used to control the till. Saboy orders are take-away, not delivered.
 - **Decision:** The desktop cashier follows the till layout staff already know (room tiles → ticket + keypad + photo grid → full-screen payment with change). Delivery customer fields are optional in the API with defaults; a full payment completes a saboy order. The CHEF role is no longer offered (enum kept; existing accounts are not deleted).
 - **Consequences:** Kitchen statuses are no longer meaningful; dine-in orders complete on full payment as before. Courier/handover features remain in the API but are hidden from the main flows.
+
+## ADR-036: Offline till — embedded database on the cashier PC
+- **Context:** The VPS deployment was deleted (including backups) and the owner does not want a server or an internet dependency. Only the cashier PC takes orders.
+- **Decision:** Ship PostgreSQL (embedded-postgres), Node and the existing NestJS API inside the desktop app; the app starts them on 127.0.0.1 and stops them on exit. Migrations are applied by the launcher from the Prisma SQL files; first run seeds the menu. Kiosk login stays (no passwords). No automatic backups (owner's choice).
+- **Consequences:** Same business logic and API as before, no internet needed. Data lives on one PC: disk failure or deleting the app data loses everything. Windows is delivered as a folder (exe + server, ~300 MB) instead of a single exe. Mini App, bot and admin web are not used in this mode.

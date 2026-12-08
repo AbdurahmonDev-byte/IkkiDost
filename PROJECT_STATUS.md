@@ -463,3 +463,22 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
   global unique name — «1» may exist in Xonalar and in Tashqari. The till suggests
   the next number within the current filial and shows «Filial · Xona» in the ticket.
 - API tests 58/58.
+
+## Offline till 0.8.0 — no server, no internet (2026-12-08, ADR-036)
+- The production server was wiped by an unrelated cleanup on the VPS (containers,
+  database volume, backups, nginx, certificate). The owner decided to run the
+  teahouse fully offline on the cashier PC.
+- The desktop app now starts its own **embedded PostgreSQL + the API** on
+  127.0.0.1 (`legacy/cashier-desktop/local-server/launcher.cjs`, spawned and stopped
+  by `src-tauri/src/local_server.rs`). Data: `%APPDATA%\uz.ikkidost.cashier\data`
+  (Linux `~/.local/share/uz.ikkidost.cashier/data`). First run creates the database,
+  applies the SQL migrations (`_local_migrations` table) and seeds the menu/rooms.
+  Closing the app stops PostgreSQL cleanly.
+- Packing: `local-server/build.mjs` (API bundle, seed, Prisma client, production
+  node_modules for this OS, Node runtime, foreign prebuilds pruned) →
+  `src-tauri/server/`. Windows CI ships `IkkiDost-Kassa-<v>.zip` (exe + `server/`);
+  Linux uses `local-server/linux-appimage.sh` (AppImage repacked with the server).
+- Server auto-deploy is switched to manual; the Telegram bot and VPS are not used.
+- Verified: fresh start as a normal Linux user (database ready in ~10 s), restart
+  keeps data, clean PostgreSQL stop on exit, order → payment → report in the UI.
+  No backups by the owner's choice (data is lost if the PC fails).

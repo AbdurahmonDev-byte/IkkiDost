@@ -107,7 +107,8 @@ async function main() {
   console.log('[seed] DONE.');
 }
 
-main()
+/** Awaited by the offline till launcher (local-server/launcher.cjs). */
+export const done = main()
   .catch((err) => {
     console.error('[seed] FAILED:', err);
     process.exit(1);

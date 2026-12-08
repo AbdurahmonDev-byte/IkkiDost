@@ -9,18 +9,10 @@ name: Deploy server
 #   DEPLOY_USER     SSH user (deploy)
 #   DEPLOY_SSH_KEY  private SSH key that may log in as that user
 #   DEPLOY_PORT     optional, defaults to 22
+# The teahouse now runs fully offline on the till PC (no VPS). Automatic
+# deploys are off; the workflow can still be started by hand if a server is
+# ever used again.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/api/**'
-      - 'apps/bot/**'
-      - 'apps/mini-app/**'
-      - 'packages/**'
-      - 'Dockerfile.deploy'
-      - 'package-lock.json'
-      - 'deploy/ikki-dost/**'
-      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 permissions:

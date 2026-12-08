@@ -28,13 +28,19 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
+  const attempts = useRef(0);
   const connect = useCallback(async () => {
     setConnecting(true);
-    setError(null);
     try {
       await kioskLogin();
+      attempts.current = 0;
+      setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Serverga ulanib bo‘lmadi');
+      attempts.current += 1;
+      // The local database may still be starting (first run creates it): keep
+      // trying quietly for a while before showing an error.
+      if (attempts.current > 45) setError(e instanceof Error ? e.message : 'Kassa serveri ishga tushmadi');
+      else setError('');
     } finally {
       setConnecting(false);
     }
@@ -49,10 +55,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep retrying quietly while the server is unreachable.
+  // Retry every 2 s until the local server answers.
   useEffect(() => {
-    if (!error) return;
-    const id = setTimeout(() => void connect(), 10_000);
+    if (error === null) return;
+    const id = setTimeout(() => void connect(), 2_000);
     return () => clearTimeout(id);
   }, [error, connect]);
 
@@ -68,14 +74,14 @@ export default function App() {
         <>
           <p className="flex items-center gap-2 text-sm text-red-600"><WifiOff size={16} /> {error}</p>
           <p className="max-w-md text-xs text-ink-soft">
-            Internetni tekshiring. Agar xabar takrorlansa, serverda kassa terminali yoqilmagan (CASHIER_KIOSK) yoki ega «Kassa» xodimini o‘chirib qo‘ygan.
+            Dasturni yopib qayta oching. Takrorlansa, %APPDATA%\\uz.ikkidost.cashier\\data\\server.log faylini yuboring.
           </p>
           <Button onClick={() => void connect()} loading={connecting}>
             <RefreshCw size={15} /> Qayta urinish
           </Button>
         </>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-ink-soft"><Loader2 size={16} className="animate-spin" /> Serverga ulanmoqda…</p>
+        <p className="flex items-center gap-2 text-sm text-ink-soft"><Loader2 size={16} className="animate-spin" /> Kassa ishga tushmoqda… (birinchi marta 1 daqiqagacha)</p>
       )}
     </div>
   );

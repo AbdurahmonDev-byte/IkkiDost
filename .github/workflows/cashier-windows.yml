@@ -1,10 +1,11 @@
-name: Cashier Windows exe
+name: Cashier Windows (offline)
 
 on:
   push:
     branches: [main, 'claude/**']
     paths:
       - 'legacy/cashier-desktop/**'
+      - 'apps/api/**'
       - 'packages/**'
       - 'package-lock.json'
       - '.github/workflows/cashier-windows.yml'
@@ -33,23 +34,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Windows exe (no installer)
+      - name: Pack the offline server (PostgreSQL + API + Node for Windows)
+        run: node legacy/cashier-desktop/local-server/build.mjs
+
+      - name: Build Windows exe
         working-directory: legacy/cashier-desktop
-        env:
-          VITE_API_URL: https://ikkidost.abitcore.uz/api
-          # Optional shared key; must equal CASHIER_KIOSK_KEY on the server.
-          VITE_KIOSK_KEY: ${{ secrets.CASHIER_KIOSK_KEY }}
         run: npx tauri build --no-bundle
 
-      - name: Name the exe
+      - name: Assemble the till folder
         shell: pwsh
         run: |
           $v = (Get-Content legacy/cashier-desktop/package.json | ConvertFrom-Json).version
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item legacy/cashier-desktop/src-tauri/target/release/ikki-dost-cashier.exe "out/IkkiDost-Kassa-$v.exe"
+          $dir = "out/IkkiDost-Kassa-$v"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item legacy/cashier-desktop/src-tauri/target/release/ikki-dost-cashier.exe "$dir/IkkiDost-Kassa.exe"
+          Copy-Item -Recurse legacy/cashier-desktop/src-tauri/server "$dir/server"
+          Set-Content "$dir/O'QING.txt" "IkkiDost-Kassa.exe ni ishga tushiring. server papkasini exe yonidan olib tashlamang. Ma'lumotlar: %APPDATA%\uz.ikkidost.cashier\data"
+          Compress-Archive -Path $dir -DestinationPath "out/IkkiDost-Kassa-$v.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ikki-dost-kassa-exe
-          path: out/*.exe
+          name: ikki-dost-kassa-windows
+          path: out/*.zip
           if-no-files-found: error
+          compression-level: 0
