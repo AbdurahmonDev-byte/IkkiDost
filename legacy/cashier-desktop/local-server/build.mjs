@@ -22,6 +22,7 @@ const out = path.resolve(here, '../src-tauri/server');
 const run = (cmd, cwd = root) => execSync(cmd, { cwd, stdio: 'inherit', env: process.env });
 
 console.log('▶ API bundle');
+run(`npx prisma generate --schema "${path.join(api, 'prisma/schema.prisma')}"`);
 run('npm run build -w @ikki-dost/api');
 
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'ikki-server-'));
