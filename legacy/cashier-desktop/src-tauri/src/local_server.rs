@@ -15,7 +15,49 @@ use tauri::{AppHandle, Manager};
 
 pub struct LocalServer(pub Mutex<Option<Child>>);
 
+/// The whole server (Node, PostgreSQL, API) is compiled into the exe as a
+/// tar.gz and unpacked once per version into the app's local data folder.
+#[cfg(embedded_server)]
+static SERVER_ARCHIVE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/server.tar.gz"));
+
+#[cfg(embedded_server)]
+fn unpack_embedded(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let name = format!("server-{}-{}", env!("CARGO_PKG_VERSION"), SERVER_ARCHIVE.len());
+    let dir = base.join(&name);
+    if dir.join(".ready").exists() {
+        return Ok(dir);
+    }
+    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let tmp = base.join(format!("{name}.tmp"));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(SERVER_ARCHIVE));
+    archive.set_preserve_permissions(true);
+    archive
+        .unpack(&tmp)
+        .map_err(|e| format!("serverni chiqarib bo‘lmadi: {e}"))?;
+    File::create(tmp.join(".ready")).map_err(|e| e.to_string())?;
+    let _ = fs::remove_dir_all(&dir);
+    fs::rename(&tmp, &dir).map_err(|e| e.to_string())?;
+    // Old versions are not needed any more.
+    if let Ok(entries) = fs::read_dir(&base) {
+        for e in entries.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n.starts_with("server-") && n != name {
+                let _ = fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    Ok(dir)
+}
+
 fn server_dir(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(embedded_server)]
+    match unpack_embedded(app) {
+        Ok(dir) => return Some(dir),
+        Err(e) => eprintln!("[local] {e}"),
+    }
     let mut candidates = Vec::new();
     if let Ok(res) = app.path().resource_dir() {
         candidates.push(res.join("server"));

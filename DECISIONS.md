@@ -285,3 +285,8 @@
 - **Context:** The VPS deployment was deleted (including backups) and the owner does not want a server or an internet dependency. Only the cashier PC takes orders.
 - **Decision:** Ship PostgreSQL (embedded-postgres), Node and the existing NestJS API inside the desktop app; the app starts them on 127.0.0.1 and stops them on exit. Migrations are applied by the launcher from the Prisma SQL files; first run seeds the menu. Kiosk login stays (no passwords). No automatic backups (owner's choice).
 - **Consequences:** Same business logic and API as before, no internet needed. Data lives on one PC: disk failure or deleting the app data loses everything. Windows is delivered as a folder (exe + server, ~300 MB) instead of a single exe. Mini App, bot and admin web are not used in this mode.
+
+## ADR-037: Single-file till exe
+- **Context:** The owner wants to send one file (like their earlier single-exe apps); the 0.8.0 zip with an exe + `server` folder was confusing.
+- **Decision:** `build.mjs` packs the server into `src-tauri/server.tar.gz`; `build.rs` sets cfg `embedded_server` and the archive is compiled into the exe with `include_bytes!`. On first run of each version it is unpacked into the app's local data folder (`server-<version>-<size>`, temp dir + rename + `.ready` marker); older `server-*` folders are deleted. Business data stays in `data/` and is untouched by updates. The `server` folder next to the exe still works as a fallback.
+- **Consequences:** One ~105 MB exe; first launch takes extra seconds to unpack (~280 MB on disk). The Linux AppImage is a plain Tauri bundle again.

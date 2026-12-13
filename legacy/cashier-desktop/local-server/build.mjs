@@ -100,3 +100,11 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(stage, out, { recursive: true, verbatimSymlinks: true });
 fs.rmSync(stage, { recursive: true, force: true });
 console.log('✅ server packed into', out);
+
+// Single-file build: the Rust side embeds this archive into the exe.
+const archive = path.resolve(out, '..', 'server.tar.gz');
+fs.rmSync(archive, { force: true });
+// On Windows use the built-in bsdtar (Git's GNU tar misreads "C:" as a host).
+const tarBin = process.platform === 'win32' ? `"${process.env.SystemRoot}\\System32\\tar.exe"` : 'tar';
+run(`${tarBin} -czf "${archive}" -C "${out}" .`);
+console.log('✅ archive for the exe:', archive, Math.round(fs.statSync(archive).size / 1e6), 'MB');

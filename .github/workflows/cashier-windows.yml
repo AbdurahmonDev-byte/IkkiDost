@@ -41,20 +41,17 @@ jobs:
         working-directory: legacy/cashier-desktop
         run: npx tauri build --no-bundle
 
-      - name: Assemble the till folder
+      - name: Single exe (server is built in)
         shell: pwsh
         run: |
           $v = (Get-Content legacy/cashier-desktop/package.json | ConvertFrom-Json).version
-          $dir = "out/IkkiDost-Kassa-$v"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item legacy/cashier-desktop/src-tauri/target/release/ikki-dost-cashier.exe "$dir/IkkiDost-Kassa.exe"
-          Copy-Item -Recurse legacy/cashier-desktop/src-tauri/server "$dir/server"
-          Set-Content "$dir/O'QING.txt" "IkkiDost-Kassa.exe ni ishga tushiring. server papkasini exe yonidan olib tashlamang. Ma'lumotlar: %APPDATA%\uz.ikkidost.cashier\data"
-          Compress-Archive -Path $dir -DestinationPath "out/IkkiDost-Kassa-$v.zip"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item legacy/cashier-desktop/src-tauri/target/release/ikki-dost-cashier.exe "out/IkkiDost-Kassa-$v.exe"
+          Get-Item out/*.exe | Format-List Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
           name: ikki-dost-kassa-windows
-          path: out/*.zip
+          path: out/*.exe
           if-no-files-found: error
           compression-level: 0

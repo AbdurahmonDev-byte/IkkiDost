@@ -464,6 +464,11 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
   the next number within the current filial and shows «Filial · Xona» in the ticket.
 - API tests 58/58.
 
+## Single-file till 0.8.1 (2026-12-13, ADR-037)
+- Windows: one `IkkiDost-Kassa-<v>.exe` (CI artifact `ikki-dost-kassa-windows`), no folder next to it. The server (Node + PostgreSQL + API) is built into the exe and unpacked on first launch.
+- Linux: `local-server/linux-appimage.sh` makes a plain AppImage with the same embedded server.
+- Verified on Linux as a normal user: first launch ready in 12 s (unpack + DB), next launches in ~1 s; upgrading 0.8.0 → 0.8.1 keeps data and removes the old server folder; PostgreSQL stops when the app closes.
+
 ## Offline till 0.8.0 — no server, no internet (2026-12-08, ADR-036)
 - The production server was wiped by an unrelated cleanup on the VPS (containers,
   database volume, backups, nginx, certificate). The owner decided to run the

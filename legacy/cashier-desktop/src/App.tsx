@@ -81,7 +81,7 @@ export default function App() {
           </Button>
         </>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-ink-soft"><Loader2 size={16} className="animate-spin" /> Kassa ishga tushmoqda… (birinchi marta 1 daqiqagacha)</p>
+        <p className="flex items-center gap-2 text-sm text-ink-soft"><Loader2 size={16} className="animate-spin" /> Kassa ishga tushmoqda… (birinchi ochilishda 1–2 daqiqa)</p>
       )}
     </div>
   );
