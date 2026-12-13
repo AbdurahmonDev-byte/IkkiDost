@@ -42,6 +42,12 @@ pub fn server_status(app: AppHandle) -> ServerStatus {
             chars[chars.len().saturating_sub(3000)..].iter().collect()
         })
         .unwrap_or_default();
+    // The launcher exiting means the database/API stopped: report it instead of waiting forever.
+    if let Some(child) = app.state::<LocalServer>().0.lock().unwrap().as_mut() {
+        if let Ok(Some(code)) = child.try_wait() {
+            set_stage(format!("error: ichki jarayon to‘xtadi ({code})"));
+        }
+    }
     ServerStatus { stage: STAGE.lock().unwrap().clone(), log }
 }
 

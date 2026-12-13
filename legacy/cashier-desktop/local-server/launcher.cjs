@@ -80,14 +80,16 @@ function pgRun(name, args) {
   const fd = fs.openSync(outFile, 'w');
   let r;
   try {
-    r = spawnSync(pgBin(name), args, { stdio: ['ignore', fd, fd], windowsHide: true });
+    // English messages: the Windows console code page garbles localized ones.
+    const env = { ...process.env, LANGUAGE: 'en', LC_MESSAGES: 'C', LC_ALL: 'C', LANG: 'C' };
+    r = spawnSync(pgBin(name), args, { stdio: ['ignore', fd, fd], windowsHide: true, env });
   } finally {
     fs.closeSync(fd);
   }
   const out = fs.readFileSync(outFile, 'utf8').trim();
   if (out) log(`[${name}]`, out);
   if (r.error) throw new Error(`${name} failed: ${r.error.message}`);
-  if (r.status !== 0) throw new Error(`${name} failed (code ${r.status})`);
+  if (r.status !== 0) throw new Error(`${name} failed (code ${r.status}): ${out.split('\n').slice(-3).join(' | ')}`);
 }
 
 /**
@@ -108,7 +110,7 @@ async function startPostgres(sec) {
     try {
       // Fixed encoding/locale: Windows has no C.UTF-8 and its default code page
       // cannot store Uzbek/Russian text reliably.
-      pgRun('initdb', ['-D', PG_DIR, '-U', PG_USER, '--pwfile=' + pw, '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C', '--no-instructions']);
+      pgRun('initdb', ['-D', PG_DIR, '-U', PG_USER, '--pwfile=' + pw, '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C', '--no-instructions', '--no-sync']);
     } finally {
       fs.rmSync(pw, { force: true });
     }

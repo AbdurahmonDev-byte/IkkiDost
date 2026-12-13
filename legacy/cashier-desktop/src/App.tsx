@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Banknote, BarChart3, ChevronDown, History, Loader2, Menu, Plus, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { Banknote, BarChart3, ChevronDown, History, Loader2, Menu, Plus, RefreshCw, WifiOff } from 'lucide-react';
 import { PrinterSettingsModal } from './pos/PrinterSettings';
 import { ExpenseModal, FunctionsModal, HistoryScreen, MenuScreen, printDayReport } from './pos/Functions';
 import type { PaymentDto } from '@ikki-dost/shared-types';
@@ -79,7 +79,11 @@ export default function App() {
   if (ready) return <Pos />;
 
   const stage = status?.stage ?? '';
-  const failed = stage.startsWith('error') || /FAILED/.test(status?.log ?? '') || attempts > 90;
+  const log = status?.log ?? '';
+  // Only a real error counts as failure: on slow PCs the first start can take minutes.
+  const failed = stage.startsWith('error') || /\[local\] FAILED/.test(log);
+  const errorLine = log.split('\n').find((l) => /FAILED|failed|Error:/.test(l)) ?? '';
+  const slow = !failed && attempts > 45;
   const label =
     stage === 'unpacking'
       ? 'Birinchi ochilish: dastur fayllari tayyorlanmoqda… (1–3 daqiqa)'
@@ -100,18 +104,36 @@ export default function App() {
           <p className="max-w-md text-xs text-ink-soft">
             Dasturni yopib qayta oching. Takrorlansa, quyidagi yozuvni rasmga olib yuboring. ({lastError})
           </p>
-          {status?.log && (
-            <pre className="max-h-64 w-full max-w-3xl overflow-auto rounded-lg bg-gray-900 p-3 text-left text-[11px] text-gray-100">
-              {status.log}
-            </pre>
-          )}
+          {errorLine && <p className="max-w-3xl break-all text-sm font-semibold text-red-700">{errorLine}</p>}
+          {log && <LogBox log={log} />}
         </>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-ink-soft">
-          <Loader2 size={16} className="animate-spin" /> {label}
-        </p>
+        <>
+          <p className="flex items-center gap-2 text-sm text-ink-soft">
+            <Loader2 size={16} className="animate-spin" /> {label}
+          </p>
+          {slow && (
+            <>
+              <p className="text-xs text-ink-soft">Bu kompyuterda birinchi ochilish bir necha daqiqa olishi mumkin — dasturni yopmang.</p>
+              {log && <LogBox log={log} />}
+            </>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+/** Server log, always scrolled to its newest lines. */
+function LogBox({ log }: { log: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [log]);
+  return (
+    <pre ref={ref} className="max-h-64 w-full max-w-3xl overflow-auto whitespace-pre-wrap rounded-lg bg-gray-900 p-3 text-left text-[11px] text-gray-100">
+      {log}
+    </pre>
   );
 }
 
@@ -275,9 +297,6 @@ function Pos() {
           <button onClick={refetchAll} className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-soft hover:bg-paper" title="Yangilash">
             <RefreshCw size={19} />
           </button>
-          <span title={connected ? 'Internet bor' : 'Qayta ulanmoqda'} className={connected ? 'text-ink-soft' : 'text-amber-500'}>
-            {connected ? <Wifi size={20} /> : <WifiOff size={20} />}
-          </span>
           <div className="border-l border-line pl-4 text-right leading-tight">
             <p className="text-base font-bold">{time}</p>
             <p className="text-[11px] text-ink-faint">{formatLongDate(now)}</p>
