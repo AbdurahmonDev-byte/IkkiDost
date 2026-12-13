@@ -182,7 +182,29 @@ async function migrate(sec) {
   }
 }
 
+/** Stops a launcher left over from an earlier run or version (crash, second copy). */
+async function stopPrevious() {
+  const file = path.join(DATA, 'launcher.pid');
+  let old = 0;
+  try {
+    old = Number(fs.readFileSync(file, 'utf8')) || 0;
+  } catch {
+    /* none */
+  }
+  if (old && old !== process.pid) {
+    try {
+      process.kill(old);
+      log('stopped an old copy, pid', old);
+    } catch {
+      /* already gone */
+    }
+  }
+  fs.writeFileSync(file, String(process.pid));
+  for (let i = 0; i < 20 && (await portOpen(API_PORT)); i++) await new Promise((r) => setTimeout(r, 500));
+}
+
 async function main() {
+  await stopPrevious();
   const sec = secrets();
   const pg = await startPostgres(sec);
   await ensureDatabase(sec);
