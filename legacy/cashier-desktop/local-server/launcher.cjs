@@ -70,16 +70,24 @@ function pgBin(name) {
   return path.join(root, pkg, 'native', 'bin', name + (process.platform === 'win32' ? '.exe' : ''));
 }
 
-const { execFileSync } = require('child_process');
-/** Runs a PostgreSQL tool and puts its output into the log; throws with that output on failure. */
+const { spawnSync } = require('child_process');
+/**
+ * Runs a PostgreSQL tool; its output goes to a file (not a pipe: on Windows the
+ * server started by pg_ctl inherits pipe handles and the call never returns).
+ */
 function pgRun(name, args) {
+  const outFile = path.join(DATA, `${name}.out.log`);
+  const fd = fs.openSync(outFile, 'w');
+  let r;
   try {
-    const out = execFileSync(pgBin(name), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    if (out.trim()) log(`[${name}]`, out.trim());
-  } catch (e) {
-    const msg = [e.stdout, e.stderr].filter(Boolean).join('\n').trim() || e.message;
-    throw new Error(`${name} failed: ${msg}`);
+    r = spawnSync(pgBin(name), args, { stdio: ['ignore', fd, fd], windowsHide: true });
+  } finally {
+    fs.closeSync(fd);
   }
+  const out = fs.readFileSync(outFile, 'utf8').trim();
+  if (out) log(`[${name}]`, out);
+  if (r.error) throw new Error(`${name} failed: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`${name} failed (code ${r.status})`);
 }
 
 /**
