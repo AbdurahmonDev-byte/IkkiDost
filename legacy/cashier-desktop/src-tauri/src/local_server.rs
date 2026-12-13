@@ -126,7 +126,9 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let log_err = log.try_clone().map_err(|e| e.to_string())?;
 
     let mut cmd = Command::new(&node);
-    cmd.arg(dir.join("launcher.cjs"))
+    // Cap Node memory: till PCs can have only 2–4 GB RAM.
+    cmd.arg("--max-old-space-size=256")
+        .arg(dir.join("launcher.cjs"))
         .current_dir(&dir)
         .env("IKKI_DATA_DIR", &data)
         .stdin(Stdio::piped())

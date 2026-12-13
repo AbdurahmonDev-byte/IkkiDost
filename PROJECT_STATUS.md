@@ -469,6 +469,7 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
 - The start screen never stops retrying, shows the stage ("fayllar tayyorlanmoqda" on first run) and, on failure, the end of `server.log`.
 - Unpacking runs in a background thread so the window does not freeze.
 - 0.8.3: a login remembered from an older version no longer skips the start screen; the till opens only after the built-in server answered in this run.
+- 0.8.4: lighter for low-end PCs (Celeron N2920, 4 GB): PostgreSQL shared_buffers 32MB, max_connections 20, synchronous_commit off; Prisma pool 4; Node heap capped at 256 MB; Swagger off (DISABLE_SWAGGER=1). Server RAM ~290 → ~200 MB.
 - CI starts the local database + API on the Windows runner before building (smoke test).
 
 ## Single-file till 0.8.1 (2026-12-13, ADR-037)

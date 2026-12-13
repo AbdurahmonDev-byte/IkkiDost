@@ -116,7 +116,13 @@ async function startPostgres(sec) {
   // A stale lock file from a crash would block the start.
   fs.rmSync(path.join(PG_DIR, 'postmaster.pid'), { force: true });
   pgRun('pg_ctl', ['start', '-w', '-t', '120', '-D', PG_DIR, '-l', path.join(DATA, 'postgres.log'),
-    '-o', `-p ${PG_PORT} -c listen_addresses=127.0.0.1`]);
+    '-o', [
+    `-p ${PG_PORT}`, '-c listen_addresses=127.0.0.1',
+    // Small settings for low-end till PCs (2–4 GB RAM).
+    '-c shared_buffers=32MB', '-c max_connections=20', '-c work_mem=2MB',
+    '-c maintenance_work_mem=16MB', '-c effective_cache_size=256MB',
+    '-c max_wal_size=256MB', '-c synchronous_commit=off',
+  ].join(' ')]);
   log(`PostgreSQL on 127.0.0.1:${PG_PORT}`);
   return {
     stop: async () => pgRun('pg_ctl', ['stop', '-w', '-t', '20', '-m', 'fast', '-D', PG_DIR]),
@@ -184,7 +190,8 @@ async function main() {
 
   Object.assign(process.env, {
     NODE_ENV: 'production',
-    DATABASE_URL: `postgresql://${PG_USER}:${sec.pgPassword}@127.0.0.1:${PG_PORT}/${DB}?schema=public`,
+    DATABASE_URL: `postgresql://${PG_USER}:${sec.pgPassword}@127.0.0.1:${PG_PORT}/${DB}?schema=public&connection_limit=4`,
+    DISABLE_SWAGGER: '1',
     JWT_ACCESS_SECRET: sec.jwtAccess,
     JWT_REFRESH_SECRET: sec.jwtRefresh,
     JWT_ACCESS_TTL: '12h',
