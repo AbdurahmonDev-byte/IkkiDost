@@ -42,7 +42,10 @@ export default function App() {
   const [attempts, setAttempts] = useState(0);
   const [lastError, setLastError] = useState('');
   const [status, setStatus] = useState<ServerStatus | null>(null);
-  const ready = !!user && user.username === KIOSK_USERNAME;
+  // A login remembered from an earlier run does not mean the built-in server is
+  // up yet: open the till only after it answered in this run.
+  const [connected, setConnected] = useState(false);
+  const ready = connected && !!user && user.username === KIOSK_USERNAME;
 
   // Sessions from the old login screen are replaced by the kiosk account.
   useEffect(() => {
@@ -58,6 +61,7 @@ export default function App() {
       if (stop) return;
       try {
         await kioskLogin();
+        setConnected(true);
         return;
       } catch (e) {
         setLastError(e instanceof Error ? e.message : String(e));

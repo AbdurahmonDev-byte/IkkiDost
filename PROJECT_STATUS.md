@@ -468,6 +468,7 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
 - 0.8.1 showed "Failed to fetch" on Windows: the built-in database did not start. PostgreSQL is now created with `initdb --encoding=UTF8 --locale=C` (Windows has no C.UTF-8) and started/stopped with `pg_ctl` (works when the app runs as administrator and stops cleanly).
 - The start screen never stops retrying, shows the stage ("fayllar tayyorlanmoqda" on first run) and, on failure, the end of `server.log`.
 - Unpacking runs in a background thread so the window does not freeze.
+- 0.8.3: a login remembered from an older version no longer skips the start screen; the till opens only after the built-in server answered in this run.
 - CI starts the local database + API on the Windows runner before building (smoke test).
 
 ## Single-file till 0.8.1 (2026-12-13, ADR-037)
