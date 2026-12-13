@@ -301,7 +301,7 @@ export function TodayScreen({
   const [reason, setReason] = useState('');
   const sorted = useMemo(() => [...payments].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)), [payments]);
   const totals = useMemo(() => todayTotals(payments), [payments]);
-  const dashQuery = useQuery({ queryKey: ['dashboard'], queryFn: () => api.dashboard(), refetchInterval: 30_000 });
+  const dashQuery = useQuery({ queryKey: ['dashboard'], queryFn: () => api.dashboard() });
   const d = dashQuery.data;
 
   if (loading) return <Center><Spinner /></Center>;

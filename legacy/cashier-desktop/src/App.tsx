@@ -4,8 +4,8 @@ import { Banknote, BarChart3, ChevronDown, History, Loader2, Menu, Plus, Refresh
 import { PrinterSettingsModal } from './pos/PrinterSettings';
 import { ExpenseModal, FunctionsModal, HistoryScreen, MenuScreen, printDayReport } from './pos/Functions';
 import type { PaymentDto } from '@ikki-dost/shared-types';
-import { KIOSK_USERNAME, TOKENS_REFRESHED, api, kioskLogin, useAuth } from './lib/api';
-import { useRealtime } from './lib/realtime';
+import { api } from './lib/api';
+import { onDbChange } from './lib/db';
 import { formatLongDate, formatUzs } from './lib/format';
 import { OrderScreen, type OrderTarget } from './pos/OrderScreen';
 import { HallScreen, NamePrompt, SaboyScreen, TodayScreen, todayTotals } from './pos/Screens';
@@ -22,72 +22,19 @@ type Screen =
 const ZONE_KEY = 'ikki-zone';
 const SABOY_ZONE = '__saboy__';
 
-type ServerStatus = { stage: string; log: string };
-type TauriInternals = { invoke: <T>(cmd: string) => Promise<T> };
-
-/** Stage of the built-in server (desktop app only). */
-async function serverStatus(): Promise<ServerStatus | null> {
-  const t = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
-  if (!t) return null;
-  try {
-    return await t.invoke<ServerStatus>('server_status');
-  } catch {
-    return null;
-  }
-}
-
-/** No login screen: the terminal connects itself as the `kassa` account. */
+/** Offline till: the database is a local file; it is ready in a moment. */
 export default function App() {
-  const user = useAuth((s) => s.user);
-  const [attempts, setAttempts] = useState(0);
-  const [lastError, setLastError] = useState('');
-  const [status, setStatus] = useState<ServerStatus | null>(null);
-  // A login remembered from an earlier run does not mean the built-in server is
-  // up yet: open the till only after it answered in this run.
-  const [connected, setConnected] = useState(false);
-  const ready = connected && !!user && user.username === KIOSK_USERNAME;
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
 
-  // Sessions from the old login screen are replaced by the kiosk account.
   useEffect(() => {
-    if (user && user.username !== KIOSK_USERNAME) useAuth.getState().clear();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    api.ready().then(
+      () => setReady(true),
+      (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+    );
   }, []);
 
-  // Keep trying every 2 s until the local server answers — never give up.
-  useEffect(() => {
-    if (ready) return;
-    let stop = false;
-    const tick = async () => {
-      if (stop) return;
-      try {
-        await kioskLogin();
-        setConnected(true);
-        return;
-      } catch (e) {
-        setLastError(e instanceof Error ? e.message : String(e));
-        setAttempts((n) => n + 1);
-        setStatus(await serverStatus());
-      }
-      if (!stop) setTimeout(() => void tick(), 2_000);
-    };
-    void tick();
-    return () => {
-      stop = true;
-    };
-  }, [ready]);
-
   if (ready) return <Pos />;
-
-  const stage = status?.stage ?? '';
-  const log = status?.log ?? '';
-  // Only a real error counts as failure: on slow PCs the first start can take minutes.
-  const failed = stage.startsWith('error') || /\[local\] FAILED/.test(log);
-  const errorLine = log.split('\n').find((l) => /FAILED|failed|Error:/.test(l)) ?? '';
-  const slow = !failed && attempts > 45;
-  const label =
-    stage === 'unpacking'
-      ? 'Birinchi ochilish: dastur fayllari tayyorlanmoqda… (1–3 daqiqa)'
-      : 'Kassa ishga tushmoqda…';
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
@@ -95,30 +42,17 @@ export default function App() {
         <Banknote size={30} />
       </div>
       <p className="text-xl font-bold">Ikki Do‘st — Kassa</p>
-      <p className="text-xs text-ink-soft">Internet kerak emas — hammasi shu kompyuterda ishlaydi.</p>
-      {failed ? (
+      {error ? (
         <>
           <p className="flex items-center gap-2 text-sm text-red-600">
-            <WifiOff size={16} /> Kassa bazasi ishga tushmadi{stage.startsWith('error') ? `: ${stage.slice(7)}` : ''}
+            <WifiOff size={16} /> Kassa bazasini ochib bo‘lmadi
           </p>
-          <p className="max-w-md text-xs text-ink-soft">
-            Dasturni yopib qayta oching. Takrorlansa, quyidagi yozuvni rasmga olib yuboring. ({lastError})
-          </p>
-          {errorLine && <p className="max-w-3xl break-all text-sm font-semibold text-red-700">{errorLine}</p>}
-          {log && <LogBox log={log} />}
+          <LogBox log={error} />
         </>
       ) : (
-        <>
-          <p className="flex items-center gap-2 text-sm text-ink-soft">
-            <Loader2 size={16} className="animate-spin" /> {label}
-          </p>
-          {slow && (
-            <>
-              <p className="text-xs text-ink-soft">Bu kompyuterda birinchi ochilish bir necha daqiqa olishi mumkin — dasturni yopmang.</p>
-              {log && <LogBox log={log} />}
-            </>
-          )}
-        </>
+        <p className="flex items-center gap-2 text-sm text-ink-soft">
+          <Loader2 size={16} className="animate-spin" /> Kassa ochilmoqda…
+        </p>
       )}
     </div>
   );
@@ -172,20 +106,19 @@ function Pos() {
   }, []);
 
   const refetchAll = useCallback(() => void qc.invalidateQueries(), [qc]);
-  // Speed: realtime events only refresh bills and rooms, at most twice a second.
+  // Every saved change refreshes bills and rooms (debounced).
   const rtTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onRealtime = useCallback(() => {
-    if (rtTimer.current) return;
-    rtTimer.current = setTimeout(() => {
-      rtTimer.current = null;
-      for (const key of ['rooms', 'orders', 'session', 'order']) void qc.invalidateQueries({ queryKey: [key] });
-    }, 500);
-  }, [qc]);
-  const { connected } = useRealtime(onRealtime);
-  useEffect(() => {
-    window.addEventListener(TOKENS_REFRESHED, refetchAll);
-    return () => window.removeEventListener(TOKENS_REFRESHED, refetchAll);
-  }, [refetchAll]);
+  useEffect(
+    () =>
+      onDbChange(() => {
+        if (rtTimer.current) return;
+        rtTimer.current = setTimeout(() => {
+          rtTimer.current = null;
+          for (const key of ['rooms', 'orders', 'session', 'order', 'dashboard', 'payments-today']) void qc.invalidateQueries({ queryKey: [key] });
+        }, 150);
+      }),
+    [qc],
+  );
 
   // Clock + midnight rollover of the working day.
   useEffect(() => {
@@ -194,14 +127,13 @@ function Pos() {
   }, []);
   const dayStart = startOfDay(now);
 
-  const roomsQuery = useQuery({ queryKey: ['rooms'], queryFn: () => api.rooms(), refetchInterval: 15_000 });
+  const roomsQuery = useQuery({ queryKey: ['rooms'], queryFn: () => api.rooms() });
   // Only saboy orders are needed here (lighter than every order).
-  const ordersQuery = useQuery({ queryKey: ['orders'], queryFn: () => api.orders({ type: 'DELIVERY' }), refetchInterval: 30_000 });
+  const ordersQuery = useQuery({ queryKey: ['orders'], queryFn: () => api.orders({ type: 'DELIVERY' }) });
   const methodsQuery = useQuery({ queryKey: ['payment-methods'], queryFn: () => api.paymentMethods(), staleTime: 10 * 60_000 });
   const paymentsQuery = useQuery({
     queryKey: ['payments-today', dayStart],
     queryFn: () => api.payments({ from: dayStart }),
-    refetchInterval: 20_000,
   });
   const totals = useMemo(() => todayTotals(paymentsQuery.data ?? []), [paymentsQuery.data]);
 

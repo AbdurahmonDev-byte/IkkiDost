@@ -1,11 +1,10 @@
-name: Cashier Windows (offline)
+name: Cashier Windows (offline, SQLite)
 
 on:
   push:
     branches: [main, 'claude/**']
     paths:
       - 'legacy/cashier-desktop/**'
-      - 'apps/api/**'
       - 'packages/**'
       - 'package-lock.json'
       - '.github/workflows/cashier-windows.yml'
@@ -34,34 +33,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Pack the offline server (PostgreSQL + API + Node for Windows)
-        run: node legacy/cashier-desktop/local-server/build.mjs
-
-      - name: Build Windows exe
+      - name: Build Windows exe (SQLite inside)
         working-directory: legacy/cashier-desktop
         run: npx tauri build --no-bundle
 
-      - name: Smoke test — local database + API start on Windows
+      - name: Smoke test — the exe starts and creates its database
         shell: pwsh
         run: |
-          $srv = "legacy/cashier-desktop/src-tauri/server"
-          $env:IKKI_DATA_DIR = "$env:RUNNER_TEMP\ikki-data"
-          $env:IKKI_IGNORE_STDIN = "1"
-          $p = Start-Process -FilePath "$srv\node.exe" -ArgumentList "launcher.cjs" -WorkingDirectory $srv -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\out.log" -RedirectStandardError "$env:RUNNER_TEMP\err.log"
+          $exe = "legacy/cashier-desktop/src-tauri/target/release/ikki-dost-cashier.exe"
+          $db = "$env:APPDATA\uz.ikkidost.cashier\ikkidost.db"
+          $p = Start-Process -FilePath $exe -PassThru
           $ok = $false
-          for ($i = 0; $i -lt 90; $i++) {
+          for ($i = 0; $i -lt 30; $i++) {
             Start-Sleep 2
-            try {
-              Invoke-RestMethod -Method Post -Uri http://127.0.0.1:37123/api/auth/kiosk -ContentType 'application/json' -Body '{}' | Out-Null
-              $ok = $true; break
-            } catch {}
+            if ((Test-Path $db) -and (Get-Item $db).Length -gt 0) { $ok = $true; break }
             if ($p.HasExited) { break }
           }
-          Get-Content "$env:RUNNER_TEMP\out.log", "$env:RUNNER_TEMP\err.log" -ErrorAction SilentlyContinue
-          if (-not $ok) { Get-Content "$env:IKKI_DATA_DIR\postgres.log" -ErrorAction SilentlyContinue; throw "local server did not start" }
-          Write-Host "Local server OK after $($i*2)s"
-          & "$srv\node_modules\@embedded-postgres\windows-x64\native\bin\pg_ctl.exe" stop -D "$env:IKKI_DATA_DIR\pgdata" -m fast
+          Get-ChildItem "$env:APPDATA\uz.ikkidost.cashier" -ErrorAction SilentlyContinue | Format-Table Name, Length
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "the till did not create its database" }
+          Write-Host "Database created after $($i*2)s"
 
       - name: Single exe (server is built in)
         shell: pwsh

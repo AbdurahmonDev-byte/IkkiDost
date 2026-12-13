@@ -464,6 +464,11 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
   the next number within the current filial and shows «Filial · Xona» in the ticket.
 - API tests 58/58.
 
+## Till 0.9.0 — SQLite, no server (2026-12-13, ADR-038)
+- PostgreSQL, Node and the API are gone from the cashier app. Data is one SQLite file; all till logic is in `legacy/cashier-desktop/src/lib/localApi.ts` (same rules as `apps/api`).
+- Exe ~15 MB (was ~110 MB), no first-run unpacking. Old 0.8.x `server-*` folders are deleted on start.
+- Checked: browser flow on sql.js (room → 2 guests → items → payment with exact cash → room closed → report 18 000 = 6 000 + 4 000 + 8 000 fee; saboy paid; room added; history); real Linux binary creates and seeds `ikkidost.db`. Windows CI starts the exe and waits for the database file.
+
 ## Till 0.8.2 — Windows start fix (2026-12-13)
 - 0.8.1 showed "Failed to fetch" on Windows: the built-in database did not start. PostgreSQL is now created with `initdb --encoding=UTF8 --locale=C` (Windows has no C.UTF-8) and started/stopped with `pg_ctl` (works when the app runs as administrator and stops cleanly).
 - The start screen never stops retrying, shows the stage ("fayllar tayyorlanmoqda" on first run) and, on failure, the end of `server.log`.
