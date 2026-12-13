@@ -10,12 +10,10 @@ pub fn run() {
         .manage(local_server::LocalServer(Mutex::new(None)))
         .setup(|app| {
             // Offline till: database + API run on this computer.
-            if let Err(e) = local_server::start(app.handle()) {
-                eprintln!("[local] {e}");
-            }
+            local_server::start_in_background(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![printer::list_printers, printer::print_receipt_raster])
+        .invoke_handler(tauri::generate_handler![printer::list_printers, printer::print_receipt_raster, local_server::server_status])
         .build(tauri::generate_context!())
         .expect("error while building Tauri application")
         .run(|app, event| {

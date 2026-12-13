@@ -15,6 +15,45 @@ use tauri::{AppHandle, Manager};
 
 pub struct LocalServer(pub Mutex<Option<Child>>);
 
+/// What the local server is doing, shown on the start screen.
+static STAGE: Mutex<String> = Mutex::new(String::new());
+
+fn set_stage(s: impl Into<String>) {
+    *STAGE.lock().unwrap() = s.into();
+}
+
+#[derive(serde::Serialize)]
+pub struct ServerStatus {
+    stage: String,
+    log: String,
+}
+
+/// Start-screen info: current stage and the end of data/server.log.
+#[tauri::command]
+pub fn server_status(app: AppHandle) -> ServerStatus {
+    let log = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .and_then(|d| fs::read(d.join("data").join("server.log")).ok())
+        .map(|b| {
+            let t = String::from_utf8_lossy(&b).to_string();
+            let chars: Vec<char> = t.chars().collect();
+            chars[chars.len().saturating_sub(3000)..].iter().collect()
+        })
+        .unwrap_or_default();
+    ServerStatus { stage: STAGE.lock().unwrap().clone(), log }
+}
+
+/// Unpacking can take a while on the first run, so it happens off the UI thread.
+pub fn start_in_background(app: AppHandle) {
+    set_stage("starting");
+    std::thread::spawn(move || match start(&app) {
+        Ok(()) => set_stage("running"),
+        Err(e) => set_stage(format!("error: {e}")),
+    });
+}
+
 /// The whole server (Node, PostgreSQL, API) is compiled into the exe as a
 /// tar.gz and unpacked once per version into the app's local data folder.
 #[cfg(embedded_server)]
@@ -28,6 +67,7 @@ fn unpack_embedded(app: &AppHandle) -> Result<PathBuf, String> {
     if dir.join(".ready").exists() {
         return Ok(dir);
     }
+    set_stage("unpacking");
     fs::create_dir_all(&base).map_err(|e| e.to_string())?;
     let tmp = base.join(format!("{name}.tmp"));
     let _ = fs::remove_dir_all(&tmp);
@@ -55,8 +95,11 @@ fn unpack_embedded(app: &AppHandle) -> Result<PathBuf, String> {
 fn server_dir(app: &AppHandle) -> Option<PathBuf> {
     #[cfg(embedded_server)]
     match unpack_embedded(app) {
-        Ok(dir) => return Some(dir),
-        Err(e) => eprintln!("[local] {e}"),
+        Ok(dir) => {
+            set_stage("starting");
+            return Some(dir);
+        }
+        Err(e) => set_stage(format!("error: {e}")),
     }
     let mut candidates = Vec::new();
     if let Ok(res) = app.path().resource_dir() {

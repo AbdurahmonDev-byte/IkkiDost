@@ -41,6 +41,28 @@ jobs:
         working-directory: legacy/cashier-desktop
         run: npx tauri build --no-bundle
 
+      - name: Smoke test — local database + API start on Windows
+        shell: pwsh
+        run: |
+          $srv = "legacy/cashier-desktop/src-tauri/server"
+          $env:IKKI_DATA_DIR = "$env:RUNNER_TEMP\ikki-data"
+          $env:IKKI_IGNORE_STDIN = "1"
+          $p = Start-Process -FilePath "$srv\node.exe" -ArgumentList "launcher.cjs" -WorkingDirectory $srv -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\out.log" -RedirectStandardError "$env:RUNNER_TEMP\err.log"
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep 2
+            try {
+              Invoke-RestMethod -Method Post -Uri http://127.0.0.1:37123/api/auth/kiosk -ContentType 'application/json' -Body '{}' | Out-Null
+              $ok = $true; break
+            } catch {}
+            if ($p.HasExited) { break }
+          }
+          Get-Content "$env:RUNNER_TEMP\out.log", "$env:RUNNER_TEMP\err.log" -ErrorAction SilentlyContinue
+          if (-not $ok) { Get-Content "$env:IKKI_DATA_DIR\postgres.log" -ErrorAction SilentlyContinue; throw "local server did not start" }
+          Write-Host "Local server OK after $($i*2)s"
+          & "$srv\node_modules\@embedded-postgres\windows-x64\native\bin\pg_ctl.exe" stop -D "$env:IKKI_DATA_DIR\pgdata" -m fast
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
       - name: Single exe (server is built in)
         shell: pwsh
         run: |

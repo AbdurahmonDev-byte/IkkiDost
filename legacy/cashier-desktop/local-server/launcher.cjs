@@ -62,39 +62,57 @@ function portOpen(port) {
   });
 }
 
+/** PostgreSQL binaries shipped by the @embedded-postgres/<platform> package. */
+function pgBin(name) {
+  const root = path.join(HERE, 'node_modules', '@embedded-postgres');
+  const pkg = fs.readdirSync(root).find((d) => fs.existsSync(path.join(root, d, 'native', 'bin')));
+  if (!pkg) throw new Error('PostgreSQL binaries not found in ' + root);
+  return path.join(root, pkg, 'native', 'bin', name + (process.platform === 'win32' ? '.exe' : ''));
+}
+
+const { execFileSync } = require('child_process');
+/** Runs a PostgreSQL tool and puts its output into the log; throws with that output on failure. */
+function pgRun(name, args) {
+  try {
+    const out = execFileSync(pgBin(name), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    if (out.trim()) log(`[${name}]`, out.trim());
+  } catch (e) {
+    const msg = [e.stdout, e.stderr].filter(Boolean).join('\n').trim() || e.message;
+    throw new Error(`${name} failed: ${msg}`);
+  }
+}
+
+/**
+ * pg_ctl is used instead of spawning postgres directly: on Windows it drops
+ * administrator rights itself (postgres.exe refuses to run as admin), waits
+ * until the server accepts connections and stops it cleanly.
+ */
 async function startPostgres(sec) {
   if (await portOpen(PG_PORT)) {
     log('PostgreSQL is already running — reusing it');
     return null;
   }
-  const EmbeddedPostgres = require('embedded-postgres').default;
-  const pg = new EmbeddedPostgres({
-    databaseDir: PG_DIR,
-    user: PG_USER,
-    password: sec.pgPassword,
-    port: PG_PORT,
-    persistent: true,
-    onLog: () => {},
-    onError: (m) => console.error('[pg]', String(m).trim()),
-  });
   if (!fs.existsSync(path.join(PG_DIR, 'PG_VERSION'))) {
     log('First run: creating the database…');
-    process.env.LC_ALL = 'C.UTF-8';
-    process.env.LANG = 'C.UTF-8';
-    await pg.initialise();
-  }
-  // A stale lock file from a crash would block the start.
-  const pid = path.join(PG_DIR, 'postmaster.pid');
-  if (fs.existsSync(pid)) {
+    fs.rmSync(PG_DIR, { recursive: true, force: true });
+    const pw = path.join(DATA, '.pgpw');
+    fs.writeFileSync(pw, sec.pgPassword + '\n', { mode: 0o600 });
     try {
-      fs.unlinkSync(pid);
-    } catch {
-      /* in use by a live server — start will report it */
+      // Fixed encoding/locale: Windows has no C.UTF-8 and its default code page
+      // cannot store Uzbek/Russian text reliably.
+      pgRun('initdb', ['-D', PG_DIR, '-U', PG_USER, '--pwfile=' + pw, '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C', '--no-instructions']);
+    } finally {
+      fs.rmSync(pw, { force: true });
     }
   }
-  await pg.start();
+  // A stale lock file from a crash would block the start.
+  fs.rmSync(path.join(PG_DIR, 'postmaster.pid'), { force: true });
+  pgRun('pg_ctl', ['start', '-w', '-t', '120', '-D', PG_DIR, '-l', path.join(DATA, 'postgres.log'),
+    '-o', `-p ${PG_PORT} -c listen_addresses=127.0.0.1`]);
   log(`PostgreSQL on 127.0.0.1:${PG_PORT}`);
-  return pg;
+  return {
+    stop: async () => pgRun('pg_ctl', ['stop', '-w', '-t', '20', '-m', 'fast', '-D', PG_DIR]),
+  };
 }
 
 async function pgClient(sec, database) {
@@ -197,6 +215,7 @@ async function main() {
     }
     process.exit(0);
   };
+  if (process.env.IKKI_IGNORE_STDIN) return; // smoke tests
   // Parent app gone → stdin closes.
   process.stdin.on('end', stop);
   process.stdin.on('close', stop);

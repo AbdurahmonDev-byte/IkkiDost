@@ -464,6 +464,12 @@ Telegram Mini App served by the API at `/` (same origin as `/api`), Vite + React
   the next number within the current filial and shows «Filial · Xona» in the ticket.
 - API tests 58/58.
 
+## Till 0.8.2 — Windows start fix (2026-12-13)
+- 0.8.1 showed "Failed to fetch" on Windows: the built-in database did not start. PostgreSQL is now created with `initdb --encoding=UTF8 --locale=C` (Windows has no C.UTF-8) and started/stopped with `pg_ctl` (works when the app runs as administrator and stops cleanly).
+- The start screen never stops retrying, shows the stage ("fayllar tayyorlanmoqda" on first run) and, on failure, the end of `server.log`.
+- Unpacking runs in a background thread so the window does not freeze.
+- CI starts the local database + API on the Windows runner before building (smoke test).
+
 ## Single-file till 0.8.1 (2026-12-13, ADR-037)
 - Windows: one `IkkiDost-Kassa-<v>.exe` (CI artifact `ikki-dost-kassa-windows`), no folder next to it. The server (Node + PostgreSQL + API) is built into the exe and unpacked on first launch.
 - Linux: `local-server/linux-appimage.sh` makes a plain AppImage with the same embedded server.

@@ -22,47 +22,64 @@ type Screen =
 const ZONE_KEY = 'ikki-zone';
 const SABOY_ZONE = '__saboy__';
 
+type ServerStatus = { stage: string; log: string };
+type TauriInternals = { invoke: <T>(cmd: string) => Promise<T> };
+
+/** Stage of the built-in server (desktop app only). */
+async function serverStatus(): Promise<ServerStatus | null> {
+  const t = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+  if (!t) return null;
+  try {
+    return await t.invoke<ServerStatus>('server_status');
+  } catch {
+    return null;
+  }
+}
+
 /** No login screen: the terminal connects itself as the `kassa` account. */
 export default function App() {
   const user = useAuth((s) => s.user);
-  const [error, setError] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [lastError, setLastError] = useState('');
+  const [status, setStatus] = useState<ServerStatus | null>(null);
+  const ready = !!user && user.username === KIOSK_USERNAME;
 
-  const attempts = useRef(0);
-  const connect = useCallback(async () => {
-    setConnecting(true);
-    try {
-      await kioskLogin();
-      attempts.current = 0;
-      setError(null);
-    } catch (e) {
-      attempts.current += 1;
-      // The local database may still be starting (first run creates it): keep
-      // trying quietly for a while before showing an error.
-      if (attempts.current > 45) setError(e instanceof Error ? e.message : 'Kassa serveri ishga tushmadi');
-      else setError('');
-    } finally {
-      setConnecting(false);
-    }
-  }, []);
-
+  // Sessions from the old login screen are replaced by the kiosk account.
   useEffect(() => {
-    // Sessions from the old login screen (or a missing one) are replaced by the kiosk account.
-    if (!user || user.username !== KIOSK_USERNAME) {
-      useAuth.getState().clear();
-      void connect();
-    }
+    if (user && user.username !== KIOSK_USERNAME) useAuth.getState().clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Retry every 2 s until the local server answers.
+  // Keep trying every 2 s until the local server answers — never give up.
   useEffect(() => {
-    if (error === null) return;
-    const id = setTimeout(() => void connect(), 2_000);
-    return () => clearTimeout(id);
-  }, [error, connect]);
+    if (ready) return;
+    let stop = false;
+    const tick = async () => {
+      if (stop) return;
+      try {
+        await kioskLogin();
+        return;
+      } catch (e) {
+        setLastError(e instanceof Error ? e.message : String(e));
+        setAttempts((n) => n + 1);
+        setStatus(await serverStatus());
+      }
+      if (!stop) setTimeout(() => void tick(), 2_000);
+    };
+    void tick();
+    return () => {
+      stop = true;
+    };
+  }, [ready]);
 
-  if (user && user.username === KIOSK_USERNAME) return <Pos />;
+  if (ready) return <Pos />;
+
+  const stage = status?.stage ?? '';
+  const failed = stage.startsWith('error') || /FAILED/.test(status?.log ?? '') || attempts > 90;
+  const label =
+    stage === 'unpacking'
+      ? 'Birinchi ochilish: dastur fayllari tayyorlanmoqda… (1–3 daqiqa)'
+      : 'Kassa ishga tushmoqda…';
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
@@ -70,18 +87,25 @@ export default function App() {
         <Banknote size={30} />
       </div>
       <p className="text-xl font-bold">Ikki Do‘st — Kassa</p>
-      {error ? (
+      <p className="text-xs text-ink-soft">Internet kerak emas — hammasi shu kompyuterda ishlaydi.</p>
+      {failed ? (
         <>
-          <p className="flex items-center gap-2 text-sm text-red-600"><WifiOff size={16} /> {error}</p>
-          <p className="max-w-md text-xs text-ink-soft">
-            Dasturni yopib qayta oching. Takrorlansa, %APPDATA%\\uz.ikkidost.cashier\\data\\server.log faylini yuboring.
+          <p className="flex items-center gap-2 text-sm text-red-600">
+            <WifiOff size={16} /> Kassa bazasi ishga tushmadi{stage.startsWith('error') ? `: ${stage.slice(7)}` : ''}
           </p>
-          <Button onClick={() => void connect()} loading={connecting}>
-            <RefreshCw size={15} /> Qayta urinish
-          </Button>
+          <p className="max-w-md text-xs text-ink-soft">
+            Dasturni yopib qayta oching. Takrorlansa, quyidagi yozuvni rasmga olib yuboring. ({lastError})
+          </p>
+          {status?.log && (
+            <pre className="max-h-64 w-full max-w-3xl overflow-auto rounded-lg bg-gray-900 p-3 text-left text-[11px] text-gray-100">
+              {status.log}
+            </pre>
+          )}
         </>
       ) : (
-        <p className="flex items-center gap-2 text-sm text-ink-soft"><Loader2 size={16} className="animate-spin" /> Kassa ishga tushmoqda… (birinchi ochilishda 1–2 daqiqa)</p>
+        <p className="flex items-center gap-2 text-sm text-ink-soft">
+          <Loader2 size={16} className="animate-spin" /> {label}
+        </p>
       )}
     </div>
   );
